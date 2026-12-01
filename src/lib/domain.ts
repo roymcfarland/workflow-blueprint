@@ -239,9 +239,14 @@ export const demoUser = {
 };
 
 export function slugify(value: string) {
-  return value
+  const dashed = value
     .toLowerCase()
     .replace(/&/g, "and")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/[^a-z0-9]+/g, "-");
+  // The replace above collapses every run of separators into one "-", so at
+  // most one leading and one trailing dash remain. Trim them with a slice
+  // instead of an anchored regex (CodeQL js/polynomial-redos).
+  const start = dashed.startsWith("-") ? 1 : 0;
+  const end = dashed.endsWith("-") ? dashed.length - 1 : dashed.length;
+  return dashed.slice(start, Math.max(start, end));
 }
