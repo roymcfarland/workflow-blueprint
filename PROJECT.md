@@ -317,6 +317,7 @@ Builder agents must respect the sequencing of any PRs listed under "Active phase
 | **#290** | Override `effect` to the patched 3.22 line (audit) | `#290` | The production `npm audit` gate failed on `effect <=3.22.0` (GHSA-7589-6fvf-x4pw, ReDoS in `Schema.TemplateLiteral`, high), reachable through `prisma` -> `@prisma/config`, which pins `effect@3.20.0` exactly. Added an `overrides` pin `effect@^3.22.1` (the lockfile resolves 3.22.5, within-major). No application code change; `npm audit --omit=dev --audit-level=high` reports 0 vulnerabilities. Remove the override when `@prisma/config` bumps its own `effect` pin to 3.22.1 or later. |
 | **#291** | SEO: IndexNow key file | `#291` | Adds the IndexNow ownership key `public/f9b85effdb6c9817f5d1bd5c6b0cb743.txt`, served at the site root. It is public by design (search engines fetch it to verify the site); URL submission runs outside this repo. No runtime code change. |
 | **#292** | Docs: backfill the #291 ledger row | `#292` | #291 shipped without its Shipped row; this documentation-only PR adds it. |
+| **#294** | Clear the cross-spawn advisory (audit) | `#294` | Clears GHSA-ghv9-86vm-4v8m (critical Windows batch-file command injection), reachable through `@prisma/client` -> `prisma@7.10.1` -> `@prisma/dev@0.24.17` -> `foreground-child@3.3.1` -> `cross-spawn`. Lockfile-only 7.0.6 → 7.1.2 within the existing `^7.0.6` ranges; no application code or `package.json` change. `npm audit --omit=dev --audit-level=high` reports 0 vulnerabilities. |
 
 ### Active phase
 
