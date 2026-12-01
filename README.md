@@ -385,6 +385,15 @@ npm run admin:promote  # alias for admin:bootstrap
 
 Vercel supplies the PR preview check and deploys the production app from `main`. The deployment script `vercel-build` applies pending Prisma migrations to the database configured for that deployment, then builds. The local `npm run build` compiles without migrations. Configure the production-mode environment before serving it with `npm run start`. [`vercel.json`](./vercel.json) declares the daily recurring-task cron.
 
+### Domain, DNS and uptime
+
+Verified 2026-12-01. DNS for `workflowblueprint.io` is managed in Squarespace.
+
+- **Uptime:** Better Stack (owner's account, free plan) checks `https://www.workflowblueprint.io/` every 3 minutes and emails the owner on failure. The app has no `/api/health` route (it returns 404), so the monitor checks the homepage.
+- **CAA:** the apex allows only `0 issue "letsencrypt.org"` (Vercel's certificates) and `0 issue "pki.goog"` (Google Trust Services). Added 2026-12-01. If a future service issues its own certificate for a `workflowblueprint.io` name from another certificate authority, add a CAA `issue` record for that CA first, or its certificate will fail to issue or renew.
+- **Email:** there is no MX record at the apex (no inbound mail). Resend sends with DKIM at `resend._domainkey` and SPF/MX at `send.workflowblueprint.io`. DMARC `v=DMARC1; p=none;` was added 2026-12-01 with no reporting address (owner's choice).
+- **Bing Webmaster Tools:** the site is listed as `workflowblueprint.io` (apex). That entry covers `www`, and the `www` sitemap was submitted to it on 2026-11-30.
+
 ## License
 
 This project is licensed under the **PolyForm Noncommercial License 1.0.0**.
