@@ -15,10 +15,8 @@ updates:
       - dependency-name: "node"
       - dependency-name: "@types/node"
         versions: [">=25"]
-      # Keep the exact compiler pin and respect current lint peer constraints.
+      # Keep the exact compiler pin.
       - dependency-name: "babel-plugin-react-compiler"
-      - dependency-name: "eslint"
-        versions: [">=10"]
       - dependency-name: "typescript"
         versions: [">=6.1.0"]
 
