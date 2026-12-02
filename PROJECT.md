@@ -320,6 +320,7 @@ Builder agents must respect the sequencing of any PRs listed under "Active phase
 | **#294** | Clear the cross-spawn advisory (audit) | `#294` | Clears GHSA-ghv9-86vm-4v8m (critical Windows batch-file command injection), reachable through `@prisma/client` -> `prisma@7.10.1` -> `@prisma/dev@0.24.17` -> `foreground-child@3.3.1` -> `cross-spawn`. Lockfile-only 7.0.6 → 7.1.2 within the existing `^7.0.6` ranges; no application code or `package.json` change. `npm audit --omit=dev --audit-level=high` reports 0 vulnerabilities. |
 | **#293** | Docs: domain, DNS and uptime notes | `#293` | README `CI and Deployments` gains a `Domain, DNS and uptime` subsection recording the Better Stack homepage monitor, the apex CAA records (Let's Encrypt and Google Trust Services only), the email DNS (no MX, Resend DKIM/SPF, DMARC `p=none`) and the Bing Webmaster Tools apex entry. Documentation only. |
 | **#296** | Clear CodeQL js/polynomial-redos in `slugify` | `#296` | Code-scanning alert #10 (`js/polynomial-redos`, created 2026-11-21) flagged the trailing `.replace(/^-+|-+$/g, "")` in `src/lib/domain.ts` `slugify()`. The preceding replace already collapses separator runs to one `-`, so the trim now uses `startsWith`/`endsWith` and a slice instead of a regex. Output is unchanged (200,000 random inputs compared old vs new: 0 mismatches). New `tests/lib/slugify.test.ts` covers both trims, empty results and a 200,000-dash input; global coverage stays 100%. |
+| **#298** | Dependency: ESLint 9 -> 10 | `#298` | Upgrades eslint to `^10.16.0` with no config change and identical full lint findings and probe messages (ESLint 10 omits the legacy JSON `nodeType` metadata field). Removes the Dependabot eslint ignore; three npm peer override warnings are expected while the react/import plugin peers stop at 9. |
 
 ### Active phase
 
@@ -381,15 +382,16 @@ uses the combined handler options and adapts `ctx.http?.authInfo` to the existin
 owner/scope dispatcher; real-handler tests preserve the 2025 handshake and exercise
 the native 2026-07-28 path with subscription streams disabled.
 
-`#253` (September): 16 more in-range bumps, again no advisory. **Corrects the `#250`
-finding on `eslint`**: it is not merely optional-with-no-driver, it is **blocked** —
-The locked versions of `eslint-plugin-import` and `eslint-plugin-react`, both bundled by
-`eslint-config-next`, declare peer support through ESLint 9. An ESLint 10 upgrade
-requires compatible plugin peer ranges. `eslint@9.39.5` is itself marked
-deprecated by npm, so this is now a real, tracked constraint, not a someday-optional
-bump — watch `npm view eslint-plugin-import@latest peerDependencies` for a `^10` and
-take the slice the moment it appears. `@types/node`'s `^24` and `eslint`'s `^9` ranges
-are confirmed **deliberate major pins**, not drift; do not tighten them without cause.
+`#253` (September): 16 more in-range bumps, again no advisory. **At the time, it
+corrected `#250`'s optional-with-no-driver assessment of ESLint 10 to blocked** because
+`eslint-plugin-import` and `eslint-plugin-react`, bundled by `eslint-config-next`,
+declare peer support only through ESLint 9. **That blocker assessment is superseded
+by this PR**, which upgrades the deprecated, end-of-life ESLint 9 to ESLint 10.16.0
+(`^10.16.0`) without changing the lint config. The existing `eslint-config-next`
+16.4.6 wraps the react and import plugins for ESLint 10; their peer ranges still
+stop at 9, so npm's peer override warnings are expected. Full lint findings and
+probe messages are identical on ESLint 9 and 10. `@types/node`'s `^24` range remains
+a deliberate major pin tied to Node 24; the former ESLint `^9` pin is superseded.
 A `zod` bump to 4.5.x changed `docs/openapi.yaml`'s generated encoding (nullable-string
 `anyOf` → compact `type: [string, "null"]`; 15 datetime patterns now require seconds) —
 no response shape changed, verified against `src/lib/external-contract.ts`.
@@ -405,9 +407,10 @@ same arc.
 every branch. `#258` cleared all 8 with a lockfile-only `npm audit fix` and raised the
 `overrides` floors that sat below the patched versions (a floor below the first patched
 version forces nothing; only the lockfile was protecting us). `#259` took the remaining 59
-in-range lockfile bumps, including React 19.3.0, with no majors. The majors above are
-unchanged: `eslint` 10 is still blocked on `eslint-plugin-import`, and `eslint` 9 is still
-end-of-life.
+in-range lockfile bumps, including React 19.3.0, with no majors. At that time, the
+ESLint 10 upgrade was still recorded as blocked and ESLint 9 as end-of-life. That
+historical status is superseded by ESLint 10.16.0 in this PR, using the existing
+`eslint-config-next` compatibility wrappers despite the plugins' older peer ranges.
 
 **R4 — `deepmerge-ts`.** The earlier Prisma config release pinned 7.x. The current
 lockfile's `@prisma/config` declares an 8.x dependency, which meets the original
