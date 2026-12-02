@@ -406,7 +406,7 @@ See the [LICENSE](./LICENSE) file for the full text.
 
 - Report vulnerabilities privately using [SECURITY.md](./SECURITY.md).
 - GitHub secret scanning and push protection are enabled. The tracked [CI workflow](./.github/workflows/ci.yml) checks production dependency advisories with `npm audit --omit=dev --audit-level=high`.
-- [Dependabot](./.github/dependabot.yml) checks npm and GitHub Actions monthly, with up to three open version-update PRs per ecosystem. It groups npm minor and patch updates and groups GitHub Actions updates together. npm exclusions protect the Node runtime and Node types pins, the exact React Compiler plugin pin, and ESLint and TypeScript peer compatibility. [`package.json`](./package.json) lists transitive overrides.
+- [Dependabot](./.github/dependabot.yml) checks npm and GitHub Actions monthly, with up to three open version-update PRs per ecosystem. It groups npm minor and patch updates and groups GitHub Actions updates together. npm exclusions protect the Node runtime and Node types pins, the exact React Compiler plugin pin, and TypeScript peer compatibility (`typescript-eslint` supports TypeScript below 6.1). [`package.json`](./package.json) lists transitive overrides.
 
 ## Security Notes
 
