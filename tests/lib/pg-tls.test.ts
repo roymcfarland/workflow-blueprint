@@ -2,7 +2,7 @@ import { X509Certificate } from "node:crypto";
 import { Client, Pool } from "pg";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { preparePgConnection } from "@/lib/pg-tls";
+import { effectivePgHost, preparePgConnection } from "@/lib/pg-tls";
 import { SUPABASE_CA_PEM } from "@/lib/supabase-ca";
 
 afterEach(() => {
@@ -160,6 +160,8 @@ describe("pg URL parsing", () => {
     "sslkey=/missing/client.key",
     "sslrootcert=/missing/root.pem",
     "sslaccept=accept_invalid_certs",
+    "sslidentity=/missing/client.p12",
+    "sslpassword=secret",
     "sslnegotiation=direct",
     "uselibpqcompat=true",
     "sslmode=require&uselibpqcompat=true",
@@ -208,5 +210,24 @@ describe("pg URL parsing", () => {
     expect(new Client(preparePgConnection("postgresql://db.example.com/db", {})).ssl).toEqual({
       rejectUnauthorized: true,
     });
+  });
+});
+
+
+describe("effectivePgHost", () => {
+  test.each([
+    ["postgresql://authority.example/db?host=first.example&host=Last.Example", "Last.Example"],
+    ["postgresql://Authority.Example/db?host=first.example&host=", "Authority.Example"],
+    ["postgresql://Authority.Example/db", "Authority.Example"],
+    ["postgresql://%64b.example.supabase.co/db", "db.example.supabase.co"],
+    ["postgresql://localhost/db?host=%64b.Example.supabase.co", "db.Example.supabase.co"],
+    ["postgresql://localhost/db?host=/Var/Run/PG", "/Var/Run/PG"],
+    ["postgresql:///db", ""],
+  ])("keeps pg's host and original case for %s", (input, expectedHost) => {
+    const url = new URL(input);
+    const originalUrl = url.toString();
+    expect(effectivePgHost(url)).toBe(expectedHost);
+    expect(new Client({ connectionString: input }).host).toBe(expectedHost || "localhost");
+    expect(url.toString()).toBe(originalUrl);
   });
 });
