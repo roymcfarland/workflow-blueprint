@@ -58,6 +58,7 @@ Set local variables in `.env.local` or export them in the shell. Set deployment 
 | `DATABASE_URL` | Runtime PostgreSQL connection. Use a durable database for production. | A runtime connection is required. The following row lists fallback names in lookup order. | Local, Vercel |
 | `POSTGRES_PRISMA_URL`, `POSTGRES_URL`, `POSTGRES_URL_NON_POOLING` | Integration-provided alternatives to `DATABASE_URL`. | If used in place of `DATABASE_URL` | Local, Vercel |
 | `DIRECT_URL` | Prisma CLI connection for migrations. The CLI prefers this name, then `POSTGRES_URL_NON_POOLING`, then the remaining runtime names. | Optional | Local, Vercel |
+| `DATABASE_SSL_REJECT_UNAUTHORIZED` | Set exactly `false` to opt out of runtime Postgres TLS certificate verification. Logs one warning per client creation. | Optional; verification is enabled by default for remote hosts | Local, Vercel |
 | `AUTH_SECRET` | Signs session JWTs. Use a random secret of at least 32 characters in production-mode runtime. | Production-mode runtime | Local, Vercel |
 | `NEXT_PUBLIC_SITE_URL` | Canonical URLs, email links, and a trusted origin for session mutations. | Optional | Local, Vercel |
 | `SITE_URL` | Canonical metadata fallback. | Optional | Local, Vercel |
@@ -89,6 +90,12 @@ npm run db:seed
 ```
 
 If the runtime connection uses a pooler that cannot apply migrations, set `DIRECT_URL` to a direct connection for the Prisma CLI and keep `DATABASE_URL` pointed at the runtime pooler.
+
+Runtime Prisma connections verify TLS certificates for remote PostgreSQL hosts by default. Supabase subdomains (`*.supabase.co`, `*.supabase.com`) use the public Supabase Root 2021 CA embedded in `src/lib/supabase-ca.ts`; other remote hosts use Node's trusted roots. Localhost, loopback addresses, and Unix sockets do not force TLS. TLS policy follows pg's effective host, including a final `host=` query override. URL TLS directives are removed before passing the explicit TLS configuration to pg, so `sslmode=require` or `uselibpqcompat=true` cannot weaken verification.
+
+For an emergency runtime rollback, the owner can set `DATABASE_SSL_REJECT_UNAUTHORIZED=false` and redeploy, or revert the change. This keeps encryption but disables certificate verification and logs one warning per client creation. Remove the opt-out after resolving the certificate issue. No custom-CA environment variable is supported. Owner follow-up: add the opt-out to `.env.example`.
+
+Prisma CLI migrations use the schema engine and the direct connection URL, independently of this runtime TLS policy. The bundled TypeScript CA and runtime opt-out do not configure migration TLS. Strict certificate verification for migrations is tracked separately.
 
 ## Recurring Tasks
 
