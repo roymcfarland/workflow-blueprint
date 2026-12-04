@@ -1,7 +1,8 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@/generated/prisma/client";
 
-import { resolveDatabaseUrl, withLibpqSslCompat } from "./database-url";
+import { resolveDatabaseUrl } from "./database-url";
+import { preparePgConnection } from "./pg-tls";
 
 const globalForPrisma = globalThis as unknown as {
   prisma?: PrismaClient;
@@ -12,7 +13,7 @@ let prismaClient: PrismaClient | undefined;
 function createPrismaClient() {
   return new PrismaClient({
     adapter: new PrismaPg({
-      connectionString: withLibpqSslCompat(resolveDatabaseUrl()),
+      ...preparePgConnection(resolveDatabaseUrl()),
       options: "-c timezone=UTC",
     }),
   });
