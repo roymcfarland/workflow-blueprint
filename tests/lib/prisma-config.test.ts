@@ -1,16 +1,24 @@
 import fs from "node:fs";
-import { dirname } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { SUPABASE_CA_PEM } from "@/lib/supabase-ca";
+
+import { recordMigrationCaDirectory } from "./migration-ca-cleanup";
 
 vi.mock("../../src/lib/load-env", () => ({ loadProjectEnv: vi.fn() }));
 
 const originalArgv = process.argv;
 const caDirectories = new Set<string>();
+const createdDirectories = new Set<string>();
+const createTempDirectory = fs.mkdtempSync;
 
 beforeEach(() => {
   vi.resetModules();
+  vi.spyOn(fs, "mkdtempSync").mockImplementation((prefix) => {
+    const directory = createTempDirectory(prefix);
+    createdDirectories.add(directory);
+    return directory;
+  });
   for (const key of ["DATABASE_URL", "DIRECT_URL", "POSTGRES_URL_NON_POOLING", "POSTGRES_PRISMA_URL", "POSTGRES_URL", "DATABASE_SSL_REJECT_UNAUTHORIZED", "npm_lifecycle_event"]) {
     vi.stubEnv(key, undefined);
   }
@@ -32,7 +40,7 @@ describe("Prisma migration TLS config", () => {
     const { default: config } = await import("../../prisma.config");
     const url = new URL(config.datasource!.url!);
     const ca = url.searchParams.get("sslcert")!;
-    caDirectories.add(dirname(ca));
+    recordMigrationCaDirectory(url, createdDirectories, caDirectories);
     expect(url.hostname).toBe("db.example.supabase.co");
     expect(url.pathname).toBe("/migrations");
     expect(url.searchParams.get("sslmode")).toBe("require");

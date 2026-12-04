@@ -1,17 +1,31 @@
 import fs from "node:fs";
-import { dirname, isAbsolute } from "node:path";
-import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
+import { tmpdir } from "node:os";
+import { dirname, isAbsolute, join } from "node:path";
+import { Client } from "pg";
+import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { prepareMigrationUrl } from "@/lib/migration-tls";
 import { SUPABASE_CA_PEM } from "@/lib/supabase-ca";
 
+import { recordMigrationCaDirectory } from "./migration-ca-cleanup";
+
 const caDirectories = new Set<string>();
+const createdDirectories = new Set<string>();
+const createTempDirectory = fs.mkdtempSync;
+
 function migrationUrl(input: string, env: Record<string, string | undefined> = {}) {
   const url = new URL(prepareMigrationUrl(input, env));
-  const ca = url.searchParams.get("sslcert");
-  if (ca) caDirectories.add(dirname(ca));
+  recordMigrationCaDirectory(url, createdDirectories, caDirectories);
   return url;
 }
+
+beforeEach(() => {
+  vi.spyOn(fs, "mkdtempSync").mockImplementation((prefix) => {
+    const directory = createTempDirectory(prefix);
+    createdDirectories.add(directory);
+    return directory;
+  });
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -122,7 +136,9 @@ describe("migration URL overrides", () => {
     expect(url.searchParams.get("sslmode")).toBe(policy === "local" ? null : "require");
     expect(url.searchParams.get("sslaccept")).toBe(policy === "local" ? null : "strict");
     expect(url.searchParams.has("sslcert")).toBe(policy === "supabase");
-    expect(url.searchParams.getAll("host")).toEqual(new URLSearchParams(query).getAll("host"));
+    const inputUrl = new URL(`postgresql://${host}/db?${query}`);
+    const expectedHost = inputUrl.searchParams.getAll("host").at(-1) || decodeURIComponent(inputUrl.hostname);
+    expect(url.searchParams.getAll("host")).toEqual([expectedHost]);
   });
 
   test.each(["localhost", "db.example.supabase.co", "db.example.com"])("replaces every input TLS directive for %s", (host) => {
@@ -141,5 +157,58 @@ describe("migration URL overrides", () => {
     expect(url.pathname).toBe("/test-db");
     expect(url.searchParams.get("application_name")).toBe("migration-test");
     expect(url.searchParams.get("connect_timeout")).toBe("5");
+  });
+});
+
+
+describe("migration host parity", () => {
+  test.each([
+    ["db.x.supabase.co/db?host=localhost", "localhost", "local"],
+    ["localhost/db?host=db.x.supabase.co", "db.x.supabase.co", "supabase"],
+    ["db.x.supabase.co/db?host=a.example.com&host=", "db.x.supabase.co", "supabase"],
+    ["localhost/db?host=a.example.com&host=", "localhost", "local"],
+    ["db.x.supabase.co/db?host=/var/run/postgresql", "/var/run/postgresql", "local"],
+    ["db.x.supabase.co/db?host=/Var/Run/PG", "/Var/Run/PG", "local"],
+    ["db.x.supabase.co/db", "db.x.supabase.co", "supabase"],
+  ])("pins pg and the engine to the policy host for %s", (input, expectedHost, policy) => {
+    const inputUrl = new URL(`postgresql://${input}`);
+    const url = migrationUrl(inputUrl.toString());
+    const hosts = url.searchParams.getAll("host");
+    const engineHost = hosts.at(-1) ?? url.hostname;
+    expect(hosts.length).toBeLessThanOrEqual(1);
+    expect(hosts).toEqual(inputUrl.searchParams.has("host") ? [expectedHost] : []);
+    expect(new Client({ connectionString: url.toString() }).host).toBe(expectedHost);
+    expect(engineHost).toBe(expectedHost);
+    expect(url.searchParams.get("sslmode")).toBe(policy === "local" ? null : "require");
+    expect(url.searchParams.get("sslaccept")).toBe(policy === "local" ? null : "strict");
+    expect(url.searchParams.has("sslcert")).toBe(policy === "supabase");
+    for (const key of ["username", "password", "hostname", "port", "pathname"] as const) {
+      expect(url[key]).toBe(inputUrl[key]);
+    }
+    if (!inputUrl.searchParams.has("host")) {
+      for (const key of ["sslmode", "sslaccept", "sslcert"]) url.searchParams.delete(key);
+      expect(url.toString()).toBe(inputUrl.toString());
+    }
+  });
+});
+
+describe("migration CA cleanup", () => {
+  test("never records unowned or non-temporary sslcert directories", () => {
+    const recordedBefore = [...caDirectories];
+    for (const ca of [
+      "/evil.pem",
+      "relative/ca.pem",
+      join(tmpdir(), "unrelated", "ca.pem"),
+      join(tmpdir(), "workflow-blueprint-migrate-tls-not-created", "ca.pem"),
+      join(tmpdir(), "workflow-blueprint-migrate-tls-not-created", "nested", "ca.pem"),
+    ]) {
+      const url = new URL("postgresql://localhost/db");
+      url.searchParams.set("sslcert", ca);
+      recordMigrationCaDirectory(url, createdDirectories, caDirectories);
+    }
+    expect([...caDirectories]).toEqual(recordedBefore);
+    expect(caDirectories.has("/")).toBe(false);
+    const ca = migrationUrl("postgresql://db.example.supabase.co/db").searchParams.get("sslcert")!;
+    expect(caDirectories.has(dirname(ca))).toBe(true);
   });
 });

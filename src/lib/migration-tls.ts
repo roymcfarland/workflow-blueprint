@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { preparePgConnection } from "./pg-tls";
+import { effectivePgHost, preparePgConnection } from "./pg-tls";
 import { SUPABASE_CA_PEM } from "./supabase-ca";
 
 let caPath: string | undefined;
@@ -26,6 +26,11 @@ export function prepareMigrationUrl(
 ): string {
   const { connectionString: sanitizedUrl, ssl } = preparePgConnection(connectionString, env);
   const url = new URL(sanitizedUrl);
+
+  // The engine keeps empty query hosts; pin it to the host pg and the policy use.
+  if (url.searchParams.has("host")) {
+    url.searchParams.set("host", effectivePgHost(url));
+  }
 
   if (ssl) {
     url.searchParams.set("sslmode", "require");

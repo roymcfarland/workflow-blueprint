@@ -7,16 +7,18 @@ type PgConnection = {
   ssl: ConnectionOptions | false;
 };
 
+/** pg uses the last query host, falling back to the decoded authority when empty. */
+export function effectivePgHost(url: URL): string {
+  return url.searchParams.getAll("host").at(-1) || decodeURIComponent(url.hostname);
+}
+
 /** Resolve once per client creation, before pg can override the explicit TLS policy. */
 export function preparePgConnection(
   connectionString: string,
   env: Record<string, string | undefined> = process.env,
 ): PgConnection {
   const url = new URL(connectionString);
-  // pg keeps the last query host, then falls back to the decoded URL hostname.
-  const host = (
-    url.searchParams.getAll("host").at(-1) || decodeURIComponent(url.hostname)
-  ).toLowerCase();
+  const host = effectivePgHost(url).toLowerCase();
 
   for (const key of [
     "sslmode",
