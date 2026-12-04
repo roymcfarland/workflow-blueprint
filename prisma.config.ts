@@ -1,5 +1,6 @@
 import { defineConfig } from "prisma/config";
 
+import { prepareMigrationUrl } from "./src/lib/migration-tls";
 import { loadProjectEnv } from "./src/lib/load-env";
 import {
   hydrateDatabaseUrlEnv,
@@ -41,6 +42,6 @@ export default defineConfig({
     seed: "node --import tsx prisma/seed.ts",
   },
   datasource: {
-    url: datasourceUrl,
+    url: isPrismaGenerateCommand() ? datasourceUrl : prepareMigrationUrl(datasourceUrl),
   },
 });

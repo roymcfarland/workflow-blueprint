@@ -25,6 +25,8 @@ export function preparePgConnection(
     "sslkey",
     "sslrootcert",
     "sslaccept",
+    "sslidentity",
+    "sslpassword",
     "sslnegotiation",
     "uselibpqcompat",
   ]) {

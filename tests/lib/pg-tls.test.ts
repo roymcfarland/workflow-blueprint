@@ -160,6 +160,8 @@ describe("pg URL parsing", () => {
     "sslkey=/missing/client.key",
     "sslrootcert=/missing/root.pem",
     "sslaccept=accept_invalid_certs",
+    "sslidentity=/missing/client.p12",
+    "sslpassword=secret",
     "sslnegotiation=direct",
     "uselibpqcompat=true",
     "sslmode=require&uselibpqcompat=true",
