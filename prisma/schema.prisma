@@ -1,6 +1,10 @@
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  // Load `include`d relations in one joined query. Without this, Prisma runs
+  // one query per relation in parallel, and inside a $transaction they all
+  // share one pg client, which pg 8 warns about and pg 9 will reject.
+  previewFeatures = ["relationJoins"]
 }
 
 datasource db {
