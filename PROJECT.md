@@ -326,6 +326,7 @@ Builder agents must respect the sequencing of any PRs listed under "Active phase
 | **#302** | Verify Prisma migration TLS certificates | `#302` | Applies the runtime effective-host TLS policy to the schema engine URL and pins the engine's `host=` to pg's effective host: local connections keep working without TLS, remote hosts require strict certificate and hostname verification, Supabase receives an absolute temporary CA file from the existing embedded PEM, and the existing explicit opt-out warns once. Generate skips TLS preparation. Includes policy/config tests, mutation bite proof, disposable local engine proof, and README guidance; no new environment variable or migrations. |
 | **#303** | Docs: align Postgres TLS environment example | `#303` | 2026-12-04. Documents verified-by-default remote TLS and the commented emergency opt-out for runtime and migrations, which keeps encryption, disables verification, and logs a warning. Removes the completed README owner follow-up; no custom-CA variable or runtime change. |
 | **#304** | Load included relations with joins | `#304` | 2026-12-13. Turns on Prisma's `relationJoins` preview feature so `include`d relations load in one joined query. Inside `$transaction`, Prisma 7 otherwise loaded each relation as a parallel query on the one pg client, which logged pg 8's `client.query()` concurrency `DeprecationWarning` on task and subtask creation (pg 9 rejects it). `prisma/schema.prisma` only; no migration or query-code change. |
+| **#305** | Remove the redundant `deepmerge-ts` override (R4) | `#305` | 2026-12-19. `@prisma/config@7.10.1` pins `deepmerge-ts@8.0.2` exactly, so the root `overrides` entry `deepmerge-ts: ^8.0.1` added in `#217` no longer forces anything. Removing it changes `package.json` only: `npm install --package-lock-only` on npm 11 leaves `package-lock.json` byte-identical, the tree still resolves `deepmerge-ts@8.0.2`, and `npm audit --omit=dev --audit-level=high` passes. No application code change. |
 
 ### Active phase
 
@@ -334,7 +335,7 @@ Builder agents must respect the sequencing of any PRs listed under "Active phase
 - **RESOLVED — `codecov/project` was never a bug: it's a Pro-plan feature, and this org is on Team.** Seven repo-side attempts across three weeks (`#231`, `#235`, `#236`, four default-branch re-uploads, an org resync, and finally `#251`'s hypothesis test) chased a config/caching problem that never existed. `#251` proved the learned YAML was current — `coverage.status.project` correctly present — and `codecov/project` *still* didn't fire, which is what finally made the real cause checkable. Codecov support (Lijo Jacob) confirmed on 2026-08-25: Project Coverage status checks require the **Pro** plan; this org (`roymcfarland`) is on **Team**, which the plan page's own feature list confirms — it lists "Patch coverage analysis" and stops there. `codecov/patch` has worked correctly this entire time; only `codecov/project` was ever plan-gated. Not upgrading: coverage is already guarded in CI by Vitest's enforced 100%-on-four-metrics thresholds (`#247`), so `codecov/project` would only be a second view of a guarantee already enforced, not additional protection. `codecov.yml`'s `coverage.status.project` block is left in place, inert, as documentation of the intended config should the plan ever change.
 - **Vitest coverage is locked at 100% in CI:** `#247` closed the last runner gap — 99.85% statements and 99.44% functions, both invisible to Codecov because it measures lines — and added enforced 100% thresholds for statements, branches, functions, and lines. The threshold cannot protect `className` correctness: coverage measures execution, not assertion, and every `className` sits on a line that any render executes. `#247`'s `16c1523` amendment existed solely to assert a class that was already 100% “covered” and completely unguarded.
 - **Dependabot and Codecov settings.** CI uploads coverage with `CODECOV_TOKEN` and treats upload errors as non-blocking. Main currently requires no Codecov check. Dependabot-triggered Actions runs receive Dependabot secrets. Before making a token-backed Codecov check required, the owner must also configure `CODECOV_TOKEN` as a Dependabot secret.
-- **Dependency audit series:** D1 (`#205`) shipped the within-major security overrides; D2 (`#217`) shipped the `deepmerge-ts` major override and restored a clean audit.
+- **Dependency audit series:** D1 (`#205`) shipped the within-major security overrides; D2 (`#217`) shipped the `deepmerge-ts` major override and restored a clean audit; `#305` removed that override once Prisma pinned 8.x itself.
 - **MCP audit migration (`#265`):** The SDK 1.x high advisories deferred by `#264` are resolved by the handler 2.x/server 2.x migration.
 - **Braces audit exception removed (`#266`):** The `#262` exception was removed because GitHub withdrew `GHSA-vfj7-8cjw-p6xm` on 2026-10-23. `braces@3.0.3` remains installed but unflagged. That PR restored the full-tree audit at the time. `#277` later scoped the CI gate to production dependencies with `npm audit --omit=dev --audit-level=high`.
 - **2026-11-08 dependency audit (`#274`).** After adding root overrides for `minimatch ^11.0.5` under `@typescript-eslint/typescript-estree` and `glob ^14.0.4` under `@sentry/bundler-plugins`, `npm audit fix` refreshed the lockfile. The full audit went from 12 moderate findings to 0, and `npm audit --omit=dev` went from 5 moderate findings to 0. The resolved Sentry SDK moved from 10.75.3 to 10.78.0, with transitive major bumps confined to build and lint tooling. ESLint and its plugins still resolved `minimatch@3.1.5` at the time. `#276` subsequently removed Sentry and its scoped override.
@@ -352,7 +353,7 @@ grows to do so needs a scoped docs-amendment PR merged first.
 | **R1** | `external-api.ts` dead-export cluster | Done in `#245` | Only item with evidence something is actually wrong |
 | **R2** | Finish the UI/UX audit | Done in `#246`, `#247` | Two rounds found six measured defects |
 | **R3** | Dependency recon | Done in `#250`, `#253`, `#258`, `#259`, `#264`, `#265`, `#266`, `#268`, `#274` | Separate scheduled recon is disabled |
-| **R4** | `deepmerge-ts` override review | **Upstream condition met** | Prisma now declares an 8.x dependency. Removal needs its own verification. |
+| **R4** | `deepmerge-ts` override review | Done in `#305` | Prisma pins 8.0.2 itself; the override was redundant |
 | **—** | `codecov/project` gate | Resolved in `#252` | Plan-gated (Team, not Pro) — not a bug; see the item above |
 
 **R0 — complete in `#244`.** The cron reports the committed rollover even if the independent demo purge fails. A rerun on the same UTC day does not roll over the same tasks again.
@@ -417,11 +418,9 @@ ESLint 10 upgrade was still recorded as blocked and ESLint 9 as end-of-life. Tha
 historical status is superseded by ESLint 10.16.0 in this PR, using the existing
 `eslint-config-next` compatibility wrappers despite the plugins' older peer ranges.
 
-**R4 — `deepmerge-ts`.** The earlier Prisma config release pinned 7.x. The current
-lockfile's `@prisma/config` declares an 8.x dependency, which meets the original
-recheck condition. The root override remains in `package.json`. Verify the full
-dependency tree and production audit in a separate PR before removing it. The
-production audit can include optional peers reachable from production dependencies.
+**R4 — complete in `#305`.** `@prisma/config@7.10.1` pins `deepmerge-ts@8.0.2` exactly, so the root override from
+`#217` was removed. The lockfile is unchanged and the production audit gate passes. If a later Prisma release moves
+back below 8.0.0, the audit gate will flag GHSA-ggr8-5vv4-36mx again.
 
 ### Standing Builder guardrails (post-PR-1)
 
