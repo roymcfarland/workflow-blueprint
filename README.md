@@ -180,7 +180,7 @@ These endpoints require a per-user API token with the `SUBTASKS_WRITE` scope. Ea
 | Method | Path | Description |
 | --- | --- | --- |
 | `POST` | `/api/external/v1/tasks/{id}/subtasks` | Create a subtask on one of the token owner's tasks |
-| `PATCH` | `/api/external/v1/subtasks/{id}` | Partially update one of the token owner's subtasks |
+| `PATCH` | `/api/external/v1/subtasks/{id}` | Partially update one of the token owner's subtasks; changing `isComplete` groups completed subtasks at the bottom, places the changed subtask at the open/complete boundary, and renumbers `sortOrder`. |
 | `DELETE` | `/api/external/v1/subtasks/{id}` | Delete one of the token owner's subtasks |
 
 ### MCP endpoint
@@ -205,7 +205,7 @@ Available tools:
 | `delete_board` | `BOARDS_WRITE` | Delete one of the token owner's boards |
 | `update_board_note` | `BOARDS_WRITE` | Update the note on one of the token owner's boards |
 | `create_subtask` | `SUBTASKS_WRITE` | Create a subtask on one of the token owner's tasks |
-| `update_subtask` | `SUBTASKS_WRITE` | Update one of the token owner's subtasks |
+| `update_subtask` | `SUBTASKS_WRITE` | Update one of the token owner's subtasks; changing `isComplete` groups completed subtasks at the bottom, places the changed subtask at the open/complete boundary, and renumbers `sortOrder`. |
 | `delete_subtask` | `SUBTASKS_WRITE` | Delete one of the token owner's subtasks |
 
 ### `GET /api/external/v1/dashboard`
