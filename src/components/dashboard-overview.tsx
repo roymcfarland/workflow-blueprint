@@ -48,6 +48,7 @@ import {
   type DashboardSectionId,
 } from "@/lib/board-preferences";
 import type { DashboardSnapshot, DashboardTaskSummary } from "@/lib/data";
+import { keepSubtaskOrder, SUBTASK_COMPLETION_MOVE_DELAY_MS } from "@/lib/subtask-order";
 import { getBoardAccentColor } from "@/lib/domain";
 import { cn, formatShortDate } from "@/lib/utils";
 
@@ -304,6 +305,17 @@ function InProgressPanel({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
+  const sourceTasksRef = useRef(tasks);
+  useEffect(() => {
+    if (sourceTasksRef.current === tasks) return;
+    sourceTasksRef.current = tasks;
+    let mounted = true;
+    queueMicrotask(() => {
+      if (mounted) setItems(tasks);
+    });
+    return () => { mounted = false; };
+  }, [tasks]);
+
   async function persistOrder(next: DashboardTaskSummary[]) {
     const previous = items;
     setItems(next);
@@ -443,6 +455,27 @@ function SortableInProgressRow({
   const [subtaskPending, setSubtaskPending] = useState(false);
   const [subtaskError, setSubtaskError] = useState<string | null>(null);
 
+  const completionMoveTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const latestServerSubtasksRef = useRef(task.subtasks);
+  const sourceSubtasksRef = useRef(task.subtasks);
+
+  useEffect(() => {
+    if (sourceSubtasksRef.current === task.subtasks) return;
+    sourceSubtasksRef.current = task.subtasks;
+    latestServerSubtasksRef.current = task.subtasks;
+    let mounted = true;
+    queueMicrotask(() => {
+      if (mounted) {
+        setSubtasks((current) => completionMoveTimerRef.current === undefined
+          ? task.subtasks
+          : keepSubtaskOrder(current, task.subtasks, (subtask) => subtask.id));
+      }
+    });
+    return () => { mounted = false; };
+  }, [task.subtasks]);
+
+  useEffect(() => () => clearTimeout(completionMoveTimerRef.current), []);
+
   const hasSubtasks = subtasks.length > 0;
   const completedCount = subtasks.filter((subtask) => subtask.isComplete).length;
   const subtaskSensors = useSensors(
@@ -472,6 +505,14 @@ function SortableInProgressRow({
         throw new Error("Unable to update the subtask.");
       }
 
+      const result = await response.json().catch(() => null) as { task?: { subtasks: DashboardTaskSummary["subtasks"] } } | null;
+      latestServerSubtasksRef.current = result?.task?.subtasks ?? previous.map((subtask) =>
+        subtask.id === subtaskId ? { ...subtask, isComplete } : subtask);
+      clearTimeout(completionMoveTimerRef.current);
+      completionMoveTimerRef.current = setTimeout(() => {
+        completionMoveTimerRef.current = undefined;
+        setSubtasks(latestServerSubtasksRef.current);
+      }, SUBTASK_COMPLETION_MOVE_DELAY_MS);
       router.refresh();
     } catch (err) {
       setSubtasks(previous);
@@ -503,6 +544,8 @@ function SortableInProgressRow({
         throw new Error("Unable to update the subtask.");
       }
 
+      latestServerSubtasksRef.current = latestServerSubtasksRef.current.map((subtask) =>
+        subtask.id === subtaskId ? { ...subtask, title } : subtask);
       router.refresh();
     } catch (err) {
       setSubtasks(previous);
@@ -523,6 +566,7 @@ function SortableInProgressRow({
       if (!response.ok) {
         throw new Error("Unable to delete the subtask.");
       }
+      latestServerSubtasksRef.current = latestServerSubtasksRef.current.filter((subtask) => subtask.id !== subtaskId);
       router.refresh();
     } catch (err) {
       setSubtasks(previous);
@@ -568,6 +612,8 @@ function SortableInProgressRow({
     if (oldIndex < 0 || newIndex < 0) {
       return;
     }
+    clearTimeout(completionMoveTimerRef.current);
+    completionMoveTimerRef.current = undefined;
     void reorderSubtasks(arrayMove(subtasks, oldIndex, newIndex));
   }
 
@@ -1421,7 +1467,6 @@ function SortableSection({
 
 function DashboardSections({ data, isAdmin }: { data: DashboardSnapshot; isAdmin: boolean }) {
   const [order, setOrder] = useState<DashboardSectionId[]>(DASHBOARD_SECTION_ORDER_DEFAULT);
-  const inProgressPanelKey = getTaskListKey(data.inProgressTasks);
   const overdueDueSoonPanelKey = getTaskListKey([
     ...data.overdueTasks,
     ...data.dueTodayTasks,
@@ -1565,7 +1610,6 @@ function DashboardSections({ data, isAdmin }: { data: DashboardSnapshot; isAdmin
                   {(handle) => (
                     <InProgressPanel
                       dragHandle={handle}
-                      key={inProgressPanelKey}
                       tasks={data.inProgressTasks}
                     />
                   )}

@@ -3915,3 +3915,74 @@ describe("src/lib/data.ts", () => {
     await expect(revokeApiToken("missing-token-id")).resolves.toBeNull();
   });
 });
+
+
+describe("subtask completion ordering", () => {
+  beforeEach(resetDatabase);
+
+  async function fixture(states: boolean[]) {
+    const user = await createTestUser();
+    await createTestBoard(user.id);
+    const task = await createOwnedChildTask(user.id, "Completion order", states.map((isComplete, index) => ({
+      isComplete, title: `Step ${index}`,
+    })));
+    return { user, task, ids: task.subtasks.map((subtask) => subtask.id) };
+  }
+
+  function expectOrder(task: SerializedTask, ids: string[]) {
+    expect(task.subtasks.map((subtask) => subtask.id)).toEqual(ids);
+    expect(task.subtasks.map((subtask) => subtask.sortOrder)).toEqual(ids.map((_, index) => index));
+  }
+
+  test("completing the first open subtask moves it last and renumbers", async () => {
+    const { user, ids } = await fixture([false, false, false]);
+    expectOrder(await updateSubtaskForUser(user.id, ids[0], { isComplete: true }), [ids[1], ids[2], ids[0]]);
+  });
+
+  test("completion lands at the boundary above already completed siblings", async () => {
+    const { user, ids } = await fixture([false, false, true, true]);
+    expectOrder(await updateSubtaskForUser(user.id, ids[0], { isComplete: true }), [ids[1], ids[0], ids[2], ids[3]]);
+  });
+
+  test("reopening lands last in the open group above every completed sibling", async () => {
+    const { user, ids } = await fixture([false, true, true, true]);
+    expectOrder(await updateSubtaskForUser(user.id, ids[2], { isComplete: false }), [ids[0], ids[2], ids[1], ids[3]]);
+  });
+
+  test("one completion change self-heals an interleaved manually ordered list", async () => {
+    const { user, ids } = await fixture([true, false, true, false]);
+    await Promise.all(ids.map((id, sortOrder) => prisma.subtask.update({ where: { id }, data: { sortOrder } })));
+    expectOrder(await updateSubtaskForUser(user.id, ids[0], { isComplete: false }), [ids[1], ids[3], ids[0], ids[2]]);
+  });
+
+  test("title-only edits and same-value toggles preserve every existing sortOrder", async () => {
+    const { user, ids } = await fixture([true, false, true, false]);
+    await Promise.all(ids.map((id, index) => prisma.subtask.update({ where: { id }, data: { sortOrder: index * 3 + 2 } })));
+    const before = await prisma.subtask.findMany({ orderBy: { id: "asc" }, select: { id: true, sortOrder: true } });
+    await updateSubtaskForUser(user.id, ids[0], { title: "Renamed" });
+    await updateSubtaskForUser(user.id, ids[0], { isComplete: true });
+    expect(await prisma.subtask.findMany({ orderBy: { id: "asc" }, select: { id: true, sortOrder: true } })).toEqual(before);
+  });
+
+  test("wrong-owner and hidden-task toggles change no row", async () => {
+    const { user, task, ids } = await fixture([false, true, false]);
+    const other = await createTestUser({ email: "other@example.test" });
+    const before = await prisma.subtask.findMany({ orderBy: { id: "asc" } });
+    await expect(updateSubtaskForUser(other.id, ids[0], { isComplete: true })).rejects.toThrow("Subtask not found.");
+    await prisma.task.update({ where: { id: task.id }, data: { visibleAt: new Date("2099-01-01") } });
+    await expect(updateSubtaskForUser(user.id, ids[0], { isComplete: true }, { visibleOnly: true })).rejects.toThrow("Subtask not found.");
+    expect(await prisma.subtask.findMany({ orderBy: { id: "asc" } })).toEqual(before);
+  });
+
+  test("concurrent sibling toggles preserve contiguous unique order and completion grouping", async () => {
+    const { user, task, ids } = await fixture([false, false, false, true]);
+    for (let iteration = 0; iteration < 20; iteration += 1) {
+      const isComplete = iteration % 2 === 0;
+      await Promise.all(ids.slice(0, 2).map((id) => updateSubtaskForUser(user.id, id, { isComplete })));
+      const rows = await prisma.subtask.findMany({ where: { taskId: task.id }, orderBy: { sortOrder: "asc" } });
+      expect(rows.map((row) => row.sortOrder)).toEqual([0, 1, 2, 3]);
+      expect(rows.map((row) => row.isComplete)).toEqual([...rows.map((row) => row.isComplete)].sort());
+      expect(rows.filter((row) => ids.slice(0, 2).includes(row.id)).map((row) => row.isComplete)).toEqual([isComplete, isComplete]);
+    }
+  });
+});
