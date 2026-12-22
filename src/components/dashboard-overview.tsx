@@ -505,8 +505,8 @@ function SortableInProgressRow({
         throw new Error("Unable to update the subtask.");
       }
 
-      const result = await response.json() as { task?: { subtasks: DashboardTaskSummary["subtasks"] } };
-      latestServerSubtasksRef.current = result.task?.subtasks ?? previous.map((subtask) =>
+      const result = await response.json().catch(() => null) as { task?: { subtasks: DashboardTaskSummary["subtasks"] } } | null;
+      latestServerSubtasksRef.current = result?.task?.subtasks ?? previous.map((subtask) =>
         subtask.id === subtaskId ? { ...subtask, isComplete } : subtask);
       clearTimeout(completionMoveTimerRef.current);
       completionMoveTimerRef.current = setTimeout(() => {

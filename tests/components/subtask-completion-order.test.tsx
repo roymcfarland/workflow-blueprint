@@ -247,3 +247,39 @@ test("dashboard keyed due and stale panels pick up refreshed task content", asyn
   expect(screen.queryByText("Parent")).toBeNull();
   expect(screen.getAllByText("Renamed parent")).toHaveLength(3);
 });
+
+test.each(["unreadable", "missing-task"] as const)("dashboard keeps a saved toggle with an %s response body", async (body) => {
+  const result = await open("dashboard");
+  const json = vi.fn();
+  if (body === "unreadable") {
+    json.mockRejectedValue(new SyntaxError("Unexpected saved response body"));
+  } else {
+    json.mockResolvedValue({ ok: true });
+  }
+  fetchMock.mockResolvedValueOnce({ ok: true, json });
+
+  await toggle("dashboard", "A");
+  expect(json).toHaveBeenCalledTimes(1);
+  expect(within(row("dashboard", "A")).getByRole("button", { name: "Mark subtask incomplete" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.queryByText("Unexpected saved response body")).toBeNull();
+  expect(screen.queryByText("Unable to update the subtask.")).toBeNull();
+  expect(mocks.refresh).toHaveBeenCalledTimes(1);
+  expect(vi.getTimerCount()).toBe(1);
+  expect(titles("dashboard")).toEqual(["A", "B", "C"]);
+
+  await tick(delay - 1);
+  expect(titles("dashboard")).toEqual(["A", "B", "C"]);
+  await tick(1);
+  expect(vi.getTimerCount()).toBe(0);
+  expect(titles("dashboard")).toEqual(["A", "B", "C"]);
+  expect(within(row("dashboard", "A")).getByRole("button", { name: "Mark subtask incomplete" }).getAttribute("aria-pressed")).toBe("true");
+
+  const [toggled, ...others] = serverTask.subtasks;
+  serverTask = { ...serverTask, subtasks: [...others, { ...toggled, isComplete: true }].map((subtask, sortOrder) => ({ ...subtask, sortOrder })) };
+  result.rerender(view("dashboard"));
+  await act(async () => {});
+  expect(titles("dashboard")).toEqual(["B", "C", "A"]);
+  expect(within(row("dashboard", "A")).getByRole("button", { name: "Mark subtask incomplete" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.queryByText("Unexpected saved response body")).toBeNull();
+  expect(screen.queryByText("Unable to update the subtask.")).toBeNull();
+});
