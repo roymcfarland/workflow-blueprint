@@ -86,6 +86,7 @@ import {
 } from "@/lib/board-preferences";
 import type { BoardSnapshot, SerializedTask } from "@/lib/data";
 import { keepSubtaskOrder, SUBTASK_COMPLETION_MOVE_DELAY_MS } from "@/lib/subtask-order";
+import { useSubtaskMoveAnimation } from "@/lib/subtask-move-animation";
 import { formatShortDate, cn } from "@/lib/utils";
 import type { TaskInput } from "@/lib/validators";
 
@@ -616,10 +617,12 @@ function PanelSubtaskEditorRow({
   onTitleFlush,
   onToggleComplete,
   row,
+  rowRef,
 }: {
   disabled?: boolean;
   isSaving?: boolean;
   row: PanelSubtaskRow;
+  rowRef: (element: HTMLDivElement | null) => void;
   onRemove: () => void;
   onTitleBlur: (title: string) => void;
   onTitleCancel: () => void;
@@ -643,7 +646,7 @@ function PanelSubtaskEditorRow({
   return (
     <div
       aria-busy={isSaving || undefined}
-      ref={setNodeRef}
+      ref={(element) => { setNodeRef(element); rowRef(element); }}
       className={cn(
         "group flex items-center gap-2 px-1 py-0.5",
         row.isComplete && "opacity-80",
@@ -731,6 +734,7 @@ function SubtasksCardPanel({
   const { showToast } = useToast();
   const [rows, setRows] = useState(() => rowsFromTask(task));
   const rowsRef = useRef(rows);
+  const { setRowRef, prepareMove, cancelAnimations } = useSubtaskMoveAnimation();
   const [error, setError] = useState<string | null>(null);
   const [addTitle, setAddTitle] = useState("");
   const addInputRef = useRef<HTMLInputElement>(null);
@@ -1040,6 +1044,7 @@ function SubtasksCardPanel({
         clearTimeout(completionMoveTimerRef.current);
         completionMoveTimerRef.current = setTimeout(() => {
           completionMoveTimerRef.current = undefined;
+          prepareMove();
           setRowsSafely((current) => mergeRowsWithServerTask(latestServerTaskRef.current, current));
         }, SUBTASK_COMPLETION_MOVE_DELAY_MS);
       }
@@ -1053,7 +1058,7 @@ function SubtasksCardPanel({
     } finally {
       rowKeys.forEach((rowKey) => markPendingRow(rowKey, false));
     }
-  }, [applyServerTask, markPendingRow, mergeRowsWithServerTask, setRowsSafely, showToast]);
+  }, [applyServerTask, markPendingRow, mergeRowsWithServerTask, prepareMove, setRowsSafely, showToast]);
 
   const requireServerId = (row: PanelSubtaskRow, message: string) => {
     /* v8 ignore else */
@@ -1387,6 +1392,7 @@ function SubtasksCardPanel({
       <DndContext
         id={subtaskDndId}
         collisionDetection={closestCenter}
+        onDragStart={cancelAnimations}
         onDragEnd={handleSubtaskDragEnd}
         sensors={subtaskSensors}
       >
@@ -1409,6 +1415,7 @@ function SubtasksCardPanel({
                 onTitleFocus={() => markFocusedTitle(row.key, true)}
                 onToggleComplete={() => handleSubtaskToggle(row)}
                 row={row}
+                rowRef={(element) => setRowRef(row.key, element)}
               />
             ))}
           </div>

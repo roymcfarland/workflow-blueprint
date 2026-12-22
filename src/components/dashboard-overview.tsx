@@ -49,6 +49,7 @@ import {
 } from "@/lib/board-preferences";
 import type { DashboardSnapshot, DashboardTaskSummary } from "@/lib/data";
 import { keepSubtaskOrder, SUBTASK_COMPLETION_MOVE_DELAY_MS } from "@/lib/subtask-order";
+import { useSubtaskMoveAnimation } from "@/lib/subtask-move-animation";
 import { getBoardAccentColor } from "@/lib/domain";
 import { cn, formatShortDate } from "@/lib/utils";
 
@@ -456,6 +457,7 @@ function SortableInProgressRow({
   const [subtaskError, setSubtaskError] = useState<string | null>(null);
 
   const completionMoveTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const { setRowRef, prepareMove, cancelAnimations } = useSubtaskMoveAnimation();
   const latestServerSubtasksRef = useRef(task.subtasks);
   const sourceSubtasksRef = useRef(task.subtasks);
 
@@ -511,6 +513,7 @@ function SortableInProgressRow({
       clearTimeout(completionMoveTimerRef.current);
       completionMoveTimerRef.current = setTimeout(() => {
         completionMoveTimerRef.current = undefined;
+        prepareMove();
         setSubtasks(latestServerSubtasksRef.current);
       }, SUBTASK_COMPLETION_MOVE_DELAY_MS);
       router.refresh();
@@ -695,6 +698,7 @@ function SortableInProgressRow({
           <DndContext
             collisionDetection={closestCenter}
             id={`dashboard-subtasks-${task.id}`}
+            onDragStart={cancelAnimations}
             onDragEnd={handleSubtaskDragEnd}
             sensors={subtaskSensors}
           >
@@ -711,6 +715,7 @@ function SortableInProgressRow({
                     onRename={renameSubtask}
                     onToggle={toggleSubtask}
                     subtask={subtask}
+                    rowRef={(element) => setRowRef(subtask.id, element)}
                   />
                 ))}
               </div>
@@ -728,9 +733,11 @@ function SortableDashboardSubtaskRow({
   onToggle,
   onDelete,
   onRename,
+  rowRef,
 }: {
   subtask: DashboardTaskSummary["subtasks"][number];
   disabled: boolean;
+  rowRef: (element: HTMLDivElement | null) => void;
   onToggle: (subtaskId: string, isComplete: boolean) => void;
   onDelete: (subtaskId: string) => void;
   onRename: (subtaskId: string, title: string) => void;
@@ -800,7 +807,7 @@ function SortableDashboardSubtaskRow({
   return (
     <div
       className={cn("flex items-center gap-2 text-sm", isDragging && "opacity-60")}
-      ref={setNodeRef}
+      ref={(element) => { setNodeRef(element); rowRef(element); }}
       style={{ transform: CSS.Transform.toString(transform), transition }}
     >
       <button
