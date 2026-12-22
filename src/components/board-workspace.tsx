@@ -85,6 +85,8 @@ import {
   type ViewMode,
 } from "@/lib/board-preferences";
 import type { BoardSnapshot, SerializedTask } from "@/lib/data";
+import { keepSubtaskOrder, SUBTASK_COMPLETION_MOVE_DELAY_MS } from "@/lib/subtask-order";
+import { useSubtaskMoveAnimation } from "@/lib/subtask-move-animation";
 import { formatShortDate, cn } from "@/lib/utils";
 import type { TaskInput } from "@/lib/validators";
 
@@ -615,10 +617,12 @@ function PanelSubtaskEditorRow({
   onTitleFlush,
   onToggleComplete,
   row,
+  rowRef,
 }: {
   disabled?: boolean;
   isSaving?: boolean;
   row: PanelSubtaskRow;
+  rowRef: (element: HTMLDivElement | null) => void;
   onRemove: () => void;
   onTitleBlur: (title: string) => void;
   onTitleCancel: () => void;
@@ -642,7 +646,7 @@ function PanelSubtaskEditorRow({
   return (
     <div
       aria-busy={isSaving || undefined}
-      ref={setNodeRef}
+      ref={(element) => { setNodeRef(element); rowRef(element); }}
       className={cn(
         "group flex items-center gap-2 px-1 py-0.5",
         row.isComplete && "opacity-80",
@@ -730,6 +734,7 @@ function SubtasksCardPanel({
   const { showToast } = useToast();
   const [rows, setRows] = useState(() => rowsFromTask(task));
   const rowsRef = useRef(rows);
+  const { setRowRef, prepareMove, cancelAnimations } = useSubtaskMoveAnimation();
   const [error, setError] = useState<string | null>(null);
   const [addTitle, setAddTitle] = useState("");
   const addInputRef = useRef<HTMLInputElement>(null);
@@ -739,6 +744,8 @@ function SubtasksCardPanel({
   const serverTitleByIdRef = useRef(
     new Map(task.subtasks.map((subtask) => [subtask.id, subtask.title])),
   );
+  const completionMoveTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const latestServerTaskRef = useRef(task);
   const titleSaveTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const titleSaveInFlightCountsRef = useRef(new Map<string, number>());
   const titleSaveVersionRef = useRef(new Map<string, number>());
@@ -920,13 +927,17 @@ function SubtasksCardPanel({
       const pendingCreateRows = currentRows.filter(
         (row) => !row.serverId && pendingCreateRowKeysRef.current.has(row.key),
       );
-      return [...mergedServerRows, ...pendingCreateRows];
+      const nextRows = [...mergedServerRows, ...pendingCreateRows];
+      return completionMoveTimerRef.current === undefined
+        ? nextRows
+        : keepSubtaskOrder(currentRows, nextRows, (row) => row.serverId ?? row.key);
     },
     [isTitleProtected],
   );
 
   const applyServerTask = useCallback(
     (nextTask: SerializedTask) => {
+      latestServerTaskRef.current = nextTask;
       syncServerTitleCache(nextTask);
       onTaskUpdated(nextTask);
       setRowsSafely((current) => mergeRowsWithServerTask(nextTask, current));
@@ -943,10 +954,12 @@ function SubtasksCardPanel({
     return () => {
       titleSaveTimers.forEach((timer) => clearTimeout(timer));
       titleSaveTimers.clear();
+      clearTimeout(completionMoveTimerRef.current);
     };
   }, []);
 
   useEffect(() => {
+    latestServerTaskRef.current = task;
     syncServerTitleCache(task);
     if (hasProtectedTitleRows) {
       return;
@@ -1008,6 +1021,7 @@ function SubtasksCardPanel({
     rollback,
     request,
     rowKeys = [],
+    delayCompletionMove = false,
   }: {
     applyOptimistic: (currentRows: PanelSubtaskRow[]) => PanelSubtaskRow[];
     onSuccessMessage?: string;
@@ -1017,13 +1031,24 @@ function SubtasksCardPanel({
     ) => PanelSubtaskRow[];
     request: () => Promise<SerializedTask>;
     rowKeys?: string[];
+    delayCompletionMove?: boolean;
   }) => {
     const previousRows = rowsRef.current;
     setError(null);
     rowKeys.forEach((rowKey) => markPendingRow(rowKey, true));
     setRowsSafely((current) => applyOptimistic(current));
     try {
-      applyServerTask(await request());
+      const nextTask = await request();
+      // A single remaining row has no move to defer; restart any existing batch.
+      if (delayCompletionMove && (completionMoveTimerRef.current !== undefined || nextTask.subtasks.length > 1)) {
+        clearTimeout(completionMoveTimerRef.current);
+        completionMoveTimerRef.current = setTimeout(() => {
+          completionMoveTimerRef.current = undefined;
+          prepareMove();
+          setRowsSafely((current) => mergeRowsWithServerTask(latestServerTaskRef.current, current));
+        }, SUBTASK_COMPLETION_MOVE_DELAY_MS);
+      }
+      applyServerTask(nextTask);
       if (onSuccessMessage) {
         showToast(onSuccessMessage);
       }
@@ -1033,7 +1058,7 @@ function SubtasksCardPanel({
     } finally {
       rowKeys.forEach((rowKey) => markPendingRow(rowKey, false));
     }
-  }, [applyServerTask, markPendingRow, setRowsSafely, showToast]);
+  }, [applyServerTask, markPendingRow, mergeRowsWithServerTask, prepareMove, setRowsSafely, showToast]);
 
   const requireServerId = (row: PanelSubtaskRow, message: string) => {
     /* v8 ignore else */
@@ -1083,6 +1108,7 @@ function SubtasksCardPanel({
           url: `/api/subtasks/${subtaskId}`,
         }),
       rowKeys: [row.key],
+      delayCompletionMove: body.isComplete !== undefined,
     });
   };
 
@@ -1260,6 +1286,8 @@ function SubtasksCardPanel({
       return;
     }
 
+    clearTimeout(completionMoveTimerRef.current);
+    completionMoveTimerRef.current = undefined;
     const next = arrayMove(currentRows, oldIndex, newIndex);
     const subtaskIds = next
       .map((r) => r.serverId)
@@ -1364,6 +1392,7 @@ function SubtasksCardPanel({
       <DndContext
         id={subtaskDndId}
         collisionDetection={closestCenter}
+        onDragStart={cancelAnimations}
         onDragEnd={handleSubtaskDragEnd}
         sensors={subtaskSensors}
       >
@@ -1386,6 +1415,7 @@ function SubtasksCardPanel({
                 onTitleFocus={() => markFocusedTitle(row.key, true)}
                 onToggleComplete={() => handleSubtaskToggle(row)}
                 row={row}
+                rowRef={(element) => setRowRef(row.key, element)}
               />
             ))}
           </div>

@@ -1583,13 +1583,14 @@ export async function updateSubtaskForUser(
   input: SubtaskUpdateInput,
   options: TaskMutationOptions = {},
 ): Promise<SerializedTask> {
-  return prisma.$transaction(async (tx) => {
+  return withSerializationRetry(() => prisma.$transaction(async (tx) => {
     const subtask = await tx.subtask.findFirst({
       where: {
         id: subtaskId,
       },
       select: {
         taskId: true,
+        isComplete: true,
       },
     });
 
@@ -1617,6 +1618,22 @@ export async function updateSubtaskForUser(
       throw new Error("Subtask not found.");
     }
 
+    if (input.isComplete !== undefined && input.isComplete !== subtask.isComplete) {
+      const siblings = await tx.subtask.findMany({
+        where: { taskId: subtask.taskId },
+        orderBy: { sortOrder: "asc" },
+      });
+      const others = siblings.filter((sibling) => sibling.id !== subtaskId);
+      const orderedIds = [
+        ...others.filter((sibling) => !sibling.isComplete).map((sibling) => sibling.id),
+        subtaskId,
+        ...others.filter((sibling) => sibling.isComplete).map((sibling) => sibling.id),
+      ];
+      for (const [sortOrder, id] of orderedIds.entries()) {
+        await tx.subtask.update({ where: { id }, data: { sortOrder } });
+      }
+    }
+
     const parentTask = await tx.task.findFirst({
       where: {
         id: subtask.taskId,
@@ -1633,7 +1650,7 @@ export async function updateSubtaskForUser(
     }
 
     return serializeTask(parentTask);
-  });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
 }
 
 export async function updateChecklistItemForUser(
