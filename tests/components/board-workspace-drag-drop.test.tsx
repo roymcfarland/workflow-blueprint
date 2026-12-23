@@ -782,3 +782,72 @@ describe("BoardWorkspace drag and drop", () => {
     expect(populated.textContent).toContain("Second task");
   });
 });
+
+describe("bounded acknowledged reorder payloads", () => {
+  test("moving one card sends only changed items and compares a queued drag after the prior acknowledgement", async () => {
+    const firstPersist = deferred<Response>();
+    fetchMock.mockImplementationOnce(() => firstPersist.promise);
+    render(<BoardWorkspace board={boardSnapshot([
+      task({ id: "task-1", title: "First task" }),
+      task({ id: "task-2", title: "Second task", status: "IN_PROGRESS" }),
+      task({ id: "task-3", title: "Unchanged task", status: "ICE_BOX" }),
+    ])} />);
+    const handle = screen.getByRole("button", { name: "Drag First task" });
+    const onDragStart = findDndHandler(handle, "onDragStart");
+    const onDragEnd = findDndHandler(handle, "onDragEnd");
+    let first!: Promise<void>;
+    let second!: Promise<void>;
+    await act(async () => {
+      onDragStart({ active: { id: "task-1" } });
+      first = onDragEnd({ active: { id: "task-1" }, over: { id: "column:DONE" } });
+      await Promise.resolve();
+    });
+    expect(reorderPayload()!.items).toEqual([{ taskId: "task-1", status: "DONE", sortOrder: 0 }]);
+    await act(async () => {
+      onDragStart({ active: { id: "task-2" } });
+      second = onDragEnd({ active: { id: "task-2" }, over: { id: "column:DONE" } });
+      await Promise.resolve();
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    await act(async () => {
+      firstPersist.resolve(apiResponse({ ok: true }));
+      await first;
+      await second;
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).items).toEqual([
+      { taskId: "task-2", status: "DONE", sortOrder: 1 },
+    ]);
+  });
+
+  test("skips a queued request when a failed earlier drag leaves the desired order already acknowledged", async () => {
+    const firstPersist = deferred<Response>();
+    fetchMock.mockImplementationOnce(() => firstPersist.promise);
+    render(<BoardWorkspace board={boardSnapshot([
+      task({ id: "task-1", title: "First task" }),
+      task({ id: "task-2", title: "Second task", status: "IN_PROGRESS" }),
+    ])} />);
+    const handle = screen.getByRole("button", { name: "Drag First task" });
+    const onDragStart = findDndHandler(handle, "onDragStart");
+    const onDragEnd = findDndHandler(handle, "onDragEnd");
+    let first!: Promise<void>;
+    let second!: Promise<void>;
+    await act(async () => {
+      onDragStart({ active: { id: "task-1" } });
+      first = onDragEnd({ active: { id: "task-1" }, over: { id: "column:DONE" } });
+      await Promise.resolve();
+    });
+    await act(async () => {
+      onDragStart({ active: { id: "task-1" } });
+      second = onDragEnd({ active: { id: "task-1" }, over: { id: "column:ON_DECK" } });
+      await Promise.resolve();
+    });
+    await act(async () => {
+      firstPersist.reject(new Error("First request failed"));
+      await first;
+      await second;
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(findColumnDroppable("Up Next").textContent).toContain("First task");
+  });
+});

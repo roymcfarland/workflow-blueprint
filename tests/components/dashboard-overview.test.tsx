@@ -91,6 +91,10 @@ function dashboardSnapshot(overrides: Partial<DashboardSnapshot> = {}): Dashboar
     doneCount: 1,
     inProgressCount: inProgressTasks.length,
     inProgressTasks,
+    overdueCount: overrides.overdueTasks?.length ?? 0,
+    dueTodayCount: overrides.dueTodayTasks?.length ?? 0,
+    dueSoonCount: overrides.dueSoonTasks?.length ?? 0,
+    weekDayCounts: [0, 0, 0, 0, 0, 0, 0],
     overdueTasks: [],
     recentlyCompletedTasks: [],
     staleTasks: [],
@@ -941,6 +945,24 @@ describe("DashboardOverview overdue and due soon panel", () => {
     vi.clearAllMocks();
   });
 
+  test.each([
+    { heading: "Overdue", tasksKey: "overdueTasks", countKey: "overdueCount" },
+    { heading: "Due Today", tasksKey: "dueTodayTasks", countKey: "dueTodayCount" },
+    { heading: "Due Soon", tasksKey: "dueSoonTasks", countKey: "dueSoonCount" },
+  ])("$heading shows true totals and overflow, decrementing on completion", async ({ heading, tasksKey, countKey }) => {
+    fetchMock.mockResolvedValueOnce(apiResponse({ ok: true }));
+    render(<DashboardOverview data={dashboardSnapshot({
+      [tasksKey]: Array.from({ length: 6 }, (_, index) => taskSummary({ id: `due-${index}`, title: `Due row ${index}` })),
+      [countKey]: 8,
+    })} />);
+    const section = screen.getByRole("heading", { name: heading }).parentElement!.parentElement!;
+    expect(within(section).getByText("8")).toBeDefined();
+    expect(screen.getByText("+2 more").className).toContain("text-text-muted");
+    fireEvent.click(screen.getByRole("button", { name: "Mark Due row 0 done" }));
+    await waitFor(() => expect(within(section).getByText("7")).toBeDefined());
+    expect(screen.getByText("+2 more")).toBeDefined();
+  });
+
   test("renders overdue tasks with an upbeat empty state for due today and due soon", () => {
     render(
       <DashboardOverview
@@ -1103,16 +1125,11 @@ describe("DashboardOverview this week panel", () => {
     vi.useRealTimers();
   });
 
-  test("buckets upcoming tasks by due day and labels today", () => {
+  test("uses the snapshot weekday counts and labels today", () => {
     render(
       <DashboardOverview
         data={dashboardSnapshot({
-          upcomingTasks: [
-            taskSummary({ id: "task-today", dueDate: "2026-07-14T00:00:00.000Z" }),
-            taskSummary({ id: "task-today-2", dueDate: "2026-07-14T00:00:00.000Z" }),
-            taskSummary({ id: "task-thursday", dueDate: "2026-07-16T00:00:00.000Z" }),
-            taskSummary({ id: "task-unscheduled", dueDate: null }),
-          ],
+          weekDayCounts: [2, 0, 1, 0, 0, 0, 0],
         })}
       />,
     );
@@ -1120,6 +1137,12 @@ describe("DashboardOverview this week panel", () => {
     expect(screen.getByLabelText("Today: 2 due")).toBeDefined();
     expect(screen.getByLabelText("Thu: 1 due")).toBeDefined();
     expect(screen.getByLabelText("Wed: 0 due")).toBeDefined();
+  });
+
+  test("shows counts beyond the six-row display cap", () => {
+    render(<DashboardOverview data={dashboardSnapshot({ weekDayCounts: [8, 0, 0, 0, 0, 0, 9], upcomingTasks: [] })} />);
+    expect(screen.getByLabelText("Today: 8 due")).toBeDefined();
+    expect(screen.getByLabelText("Mon: 9 due")).toBeDefined();
   });
 
   test("shows an empty state when nothing is due this week", () => {

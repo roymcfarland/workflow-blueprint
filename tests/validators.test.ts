@@ -14,6 +14,8 @@ import {
   profileSchema,
   subtaskReorderSchema,
   taskInputSchema,
+  taskFieldsSchema,
+  MAX_TASKS_PER_BOARD,
   taskReorderSchema,
   updateBoardSchema,
 } from "@/lib/validators";
@@ -417,5 +419,32 @@ describe("profile password validation", () => {
         path: ["confirmPassword"],
       }),
     ]);
+  });
+});
+
+
+describe("partial task fields", () => {
+  test("keeps only supplied fields without inserting defaults", () => {
+    expect(taskFieldsSchema.parse({ title: "  Rename  ", subtasks: [] })).toEqual({ title: "Rename" });
+    expect(taskFieldsSchema.parse({ description: "  " })).toEqual({ description: null });
+    expect(taskFieldsSchema.parse({ dueDate: "" })).toEqual({ dueDate: null });
+    expect(taskFieldsSchema.safeParse({}).success).toBe(false);
+    expect(taskFieldsSchema.safeParse({ subtasks: [] }).success).toBe(false);
+    expect(taskFieldsSchema.safeParse({ title: undefined }).success).toBe(false);
+  });
+
+  test.each([
+    { title: "" }, { title: "x".repeat(181) }, { description: "x".repeat(1201) },
+    { status: "UNKNOWN" }, { priority: "UNKNOWN" }, { recurrence: "HOURLY" }, { dueDate: "2026-02-30" },
+  ])("preserves per-field validation: %j", (fields) => {
+    expect(taskFieldsSchema.safeParse(fields).success).toBe(false);
+  });
+
+  test("accepts a whole board reorder and rejects one over the task cap", () => {
+    const items = Array.from({ length: MAX_TASKS_PER_BOARD }, (_, index) => ({
+      taskId: `task-${index}`, status: "ON_DECK", sortOrder: index,
+    }));
+    expect(taskReorderSchema.safeParse({ items }).success).toBe(true);
+    expect(taskReorderSchema.safeParse({ items: [...items, { taskId: "extra", status: "ON_DECK", sortOrder: 1000 }] }).success).toBe(false);
   });
 });

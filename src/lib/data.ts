@@ -37,13 +37,16 @@ import type {
   SubtaskReorderInput,
   SubtaskUpdateInput,
   TaskInput,
+  TaskFieldsInput,
   TaskReorderInput,
   UpdateBoardInput,
 } from "@/lib/validators";
 
+import { MAX_TASKS_PER_BOARD } from "@/lib/validators";
+export { MAX_TASKS_PER_BOARD } from "@/lib/validators";
+
 /** Generous abuse caps to prevent runaway data creation (not product limits - adjust freely). */
 export const MAX_BOARDS_PER_USER = 100;
-export const MAX_TASKS_PER_BOARD = 1000;
 
 const MILLISECONDS_PER_DAY = 86_400_000;
 
@@ -247,6 +250,10 @@ export type DashboardSnapshot = {
   closedLastSevenDays: number;
   totalTaskCount: number;
   inProgressTasks: DashboardTaskSummary[];
+  overdueCount: number;
+  dueTodayCount: number;
+  dueSoonCount: number;
+  weekDayCounts: number[];
   overdueTasks: DashboardTaskSummary[];
   upcomingTasks: DashboardTaskSummary[];
   recentlyCompletedTasks: DashboardTaskSummary[];
@@ -806,7 +813,6 @@ export async function getDashboardSnapshot(userId: string): Promise<DashboardSna
     /* v8 ignore start */
     .sort((a, b) => (a.dueDate?.getTime() ?? 0) - (b.dueDate?.getTime() ?? 0))
     /* v8 ignore stop */
-    .slice(0, 6)
     .map(summarize);
 
   const upcomingTasks = allTasks
@@ -820,7 +826,6 @@ export async function getDashboardSnapshot(userId: string): Promise<DashboardSna
     /* v8 ignore start */
     .sort((a, b) => (a.dueDate?.getTime() ?? 0) - (b.dueDate?.getTime() ?? 0))
     /* v8 ignore stop */
-    .slice(0, 6)
     .map(summarize);
 
   const tomorrow = addUtcCalendarTime(today, { days: 1 });
@@ -838,7 +843,6 @@ export async function getDashboardSnapshot(userId: string): Promise<DashboardSna
     /* v8 ignore start */
     .sort((a, b) => (a.dueDate?.getTime() ?? 0) - (b.dueDate?.getTime() ?? 0))
     /* v8 ignore stop */
-    .slice(0, 6)
     .map(summarize);
 
   const dueSoonTasks = allTasks
@@ -852,8 +856,14 @@ export async function getDashboardSnapshot(userId: string): Promise<DashboardSna
     /* v8 ignore start */
     .sort((a, b) => (a.dueDate?.getTime() ?? 0) - (b.dueDate?.getTime() ?? 0))
     /* v8 ignore stop */
-    .slice(0, 6)
     .map(summarize);
+
+  const weekDayCounts = Array.from({ length: 7 }, (_, index) => {
+    const day = addUtcCalendarTime(today, { days: index });
+    return upcomingTasks.filter((task) =>
+      startOfUtcDay(new Date(task.dueDate!)).getTime() === day.getTime(),
+    ).length;
+  });
 
   const recentlyCompletedTasks = allTasks
     .filter(
@@ -947,10 +957,14 @@ export async function getDashboardSnapshot(userId: string): Promise<DashboardSna
     closedLastSevenDays,
     totalTaskCount,
     inProgressTasks,
-    overdueTasks,
-    upcomingTasks,
-    dueTodayTasks,
-    dueSoonTasks,
+    overdueCount: overdueTasks.length,
+    dueTodayCount: dueTodayTasks.length,
+    dueSoonCount: dueSoonTasks.length,
+    weekDayCounts,
+    overdueTasks: overdueTasks.slice(0, 6),
+    upcomingTasks: upcomingTasks.slice(0, 6),
+    dueTodayTasks: dueTodayTasks.slice(0, 6),
+    dueSoonTasks: dueSoonTasks.slice(0, 6),
     recentlyCompletedTasks,
     staleTasks,
     activeTokens,
@@ -1147,10 +1161,10 @@ export async function createTaskForBoard(userId: string, boardSlug: string, inpu
 
 type TaskMutationOptions = { visibleOnly?: boolean };
 
-export async function updateTaskForUser(
+export async function updateTaskFieldsForUser(
   userId: string,
   taskId: string,
-  input: TaskInput,
+  fields: TaskFieldsInput,
   options: TaskMutationOptions = {},
 ) {
   return withSerializationRetry(() => prisma.$transaction(
@@ -1158,75 +1172,25 @@ export async function updateTaskForUser(
       const task = await tx.task.findFirst({
         where: {
           id: taskId,
+          board: { userId },
           ...(options.visibleOnly ? visibleTasksWhere(new Date()) : {}),
-          board: {
-            userId,
-          },
         },
-        include: taskInclude,
       });
 
       if (!task) {
         throw new Error("Task not found.");
       }
 
-      const nextStatus = input.status as PrismaTaskStatus;
-      const sortOrder =
-        task.status === nextStatus
-          ? task.sortOrder
-          : await nextSortOrderForStatus(tx, task.boardId, nextStatus);
-      const { completedAt, archivedAt } = statusDates(input.status, task);
-      const existingSubtaskIds = new Set(task.subtasks.map((subtask) => subtask.id));
-      const submittedIds = new Set(
-        input.subtasks
-          .map((subtask) => subtask.id)
-          .filter((value): value is string => Boolean(value && existingSubtaskIds.has(value))),
-      );
-
+      const statusChanged = fields.status !== undefined && fields.status !== task.status;
       const updatedTask = await tx.task.update({
-        where: {
-          id: taskId,
-        },
+        where: { id: taskId },
         data: {
-          title: input.title,
-          description: input.description,
-          status: nextStatus,
-          sortOrder,
-          priority: input.priority as PrismaItemPriority,
-          recurrence: input.recurrence as PrismaRecurrencePattern,
-          dueDate: parseDueDate(input.dueDate),
-          completedAt,
-          archivedAt,
-          subtasks: {
-            deleteMany: {
-              id: {
-                in: task.subtasks
-                  .filter((subtask) => !submittedIds.has(subtask.id))
-                  .map((subtask) => subtask.id),
-              },
-            },
-            upsert: input.subtasks.map((subtask, index) => {
-              const subtaskId =
-                subtask.id && existingSubtaskIds.has(subtask.id) ? subtask.id : randomUUID();
-
-              return {
-                where: {
-                  id: subtaskId,
-                },
-                update: {
-                  title: subtask.title,
-                  isComplete: subtask.isComplete,
-                  sortOrder: index,
-                },
-                create: {
-                  id: subtaskId,
-                  title: subtask.title,
-                  isComplete: subtask.isComplete,
-                  sortOrder: index,
-                },
-              };
-            }),
-          },
+          ...fields,
+          dueDate: fields.dueDate === undefined ? undefined : parseDueDate(fields.dueDate),
+          ...(statusChanged ? {
+            sortOrder: await nextSortOrderForStatus(tx, task.boardId, fields.status!),
+            ...statusDates(fields.status!, task),
+          } : {}),
         },
         include: taskInclude,
       });
@@ -1235,47 +1199,6 @@ export async function updateTaskForUser(
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
   ));
-}
-
-export async function updateTaskFieldsForUser(
-  userId: string,
-  taskId: string,
-  fields: Partial<
-    Pick<
-      TaskInput,
-      "title" | "description" | "status" | "priority" | "dueDate" | "recurrence"
-    >
-  >,
-  options: TaskMutationOptions = {},
-) {
-  const task = await prisma.task.findFirst({
-    where: {
-      id: taskId,
-      board: { userId },
-      ...(options.visibleOnly ? visibleTasksWhere(new Date()) : {}),
-    },
-    include: taskInclude,
-  });
-
-  if (!task) {
-    throw new Error("Task not found.");
-  }
-
-  const current: TaskInput = {
-    title: task.title,
-    description: task.description,
-    status: task.status as TaskInput["status"],
-    priority: task.priority as TaskInput["priority"],
-    recurrence: task.recurrence as TaskInput["recurrence"],
-    dueDate: task.dueDate ? task.dueDate.toISOString().slice(0, 10) : null,
-    subtasks: task.subtasks.map((subtask) => ({
-      id: subtask.id,
-      title: subtask.title,
-      isComplete: subtask.isComplete,
-    })),
-  };
-
-  return updateTaskForUser(userId, taskId, { ...current, ...fields }, options);
 }
 
 export async function deleteTaskForUser(

@@ -119,6 +119,8 @@ export const adminApiTokenSchema = z.object({
   expiresInDays: z.number().int().min(1).max(365).optional(),
 });
 
+export const MAX_TASKS_PER_BOARD = 1000;
+
 export const taskInputSchema = z
   .object({
     title: z
@@ -169,6 +171,17 @@ export const taskInputSchema = z
     });
   });
 
+export const taskFieldsSchema = z.object({
+  title: taskInputSchema.shape.title.optional(),
+  description: taskInputSchema.shape.description.optional(),
+  status: taskInputSchema.shape.status.optional(),
+  dueDate: taskInputSchema.shape.dueDate.optional(),
+  priority: taskInputSchema.shape.priority.removeDefault().optional(),
+  recurrence: taskInputSchema.shape.recurrence.removeDefault().optional(),
+}).refine((fields) => Object.values(fields).some((value) => value !== undefined), {
+  message: "Include at least one task field.",
+});
+
 export const taskReorderSchema = z
   .object({
     items: z
@@ -180,7 +193,7 @@ export const taskReorderSchema = z
         }),
       )
       .min(1, "Reorder payload must include at least one task.")
-      .max(400, "Reorder payload is too large."),
+      .max(MAX_TASKS_PER_BOARD, "Reorder payload is too large."),
   })
   .superRefine((value, context) => {
     const taskIds = new Set<string>();
@@ -410,6 +423,7 @@ export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 export type InvitePreviewInput = z.infer<typeof invitePreviewSchema>;
 export type AdminInvitationInput = z.infer<typeof adminInvitationSchema>;
 export type AdminApiTokenInput = z.infer<typeof adminApiTokenSchema>;
+export type TaskFieldsInput = z.infer<typeof taskFieldsSchema>;
 export type TaskInput = z.infer<typeof taskInputSchema>;
 export type TaskReorderInput = z.infer<typeof taskReorderSchema>;
 export type DashboardReorderInput = z.infer<typeof dashboardReorderSchema>;

@@ -422,6 +422,103 @@ describe("BoardWorkspace note autosave", () => {
     vi.unstubAllGlobals();
   });
 
+  test("flushes a pending draft once on unmount without an abort signal", async () => {
+    const { unmount } = renderWorkspace();
+    fireEvent.click(getNotesToolbarToggle("Show notes"));
+    fireEvent.change(screen.getByPlaceholderText(notesPlaceholder), { target: { value: "Leaving early" } });
+    unmount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/boards/alpha/note", {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content: "Leaving early" }), keepalive: true,
+    });
+  });
+
+  test("pagehide flush survives unmount and sends a pending draft only once", async () => {
+    const flush = deferred<Response>();
+    fetchMock.mockImplementationOnce(() => flush.promise);
+    const { unmount } = renderWorkspace();
+    fireEvent.click(getNotesToolbarToggle("Show notes"));
+    fireEvent.change(screen.getByPlaceholderText(notesPlaceholder), { target: { value: "Hidden page" } });
+    fireEvent(window, new Event("pagehide"));
+    expect(fetchMock).toHaveBeenCalledOnce();
+    fireEvent(window, new Event("pagehide"));
+    unmount();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0][1]).toEqual({
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content: "Hidden page" }), keepalive: true,
+    });
+    await act(async () => { flush.resolve(new Response(null, { status: 200 })); await flush.promise; });
+  });
+
+  test("does not flush when the draft is unchanged or already saved", async () => {
+    const { unmount } = renderWorkspace();
+    fireEvent(window, new Event("pagehide"));
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.click(getNotesToolbarToggle("Show notes"));
+    fireEvent.change(screen.getByPlaceholderText(notesPlaceholder), { target: { value: "Already saved" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+    fireEvent(window, new Event("pagehide"));
+    unmount();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0][1].keepalive).toBeUndefined();
+  });
+
+  test("flushes an in-flight autosave independently of its aborted controller", async () => {
+    const autosave = deferred<Response>();
+    fetchMock.mockImplementationOnce(() => autosave.promise);
+    const { unmount } = renderWorkspace();
+    fireEvent.click(getNotesToolbarToggle("Show notes"));
+    fireEvent.change(screen.getByPlaceholderText(notesPlaceholder), { target: { value: "In flight" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+    const signal = fetchMock.mock.calls[0][1].signal as AbortSignal;
+    unmount();
+    expect(signal.aborted).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][1]).toMatchObject({ keepalive: true });
+    expect(fetchMock.mock.calls[1][1].signal).toBeUndefined();
+    await act(async () => { autosave.reject(new Error("aborted")); await Promise.resolve(); });
+  });
+
+  test.each(["reject", "http"])("a failed %s flush can be retried on unmount", async (failure) => {
+    if (failure === "reject") fetchMock.mockRejectedValueOnce(new Error("offline"));
+    else fetchMock.mockResolvedValueOnce(new Response(null, { status: 500 }));
+    const { unmount } = renderWorkspace();
+    fireEvent.click(getNotesToolbarToggle("Show notes"));
+    fireEvent.change(screen.getByPlaceholderText(notesPlaceholder), { target: { value: "Retry draft" } });
+    fireEvent(window, new Event("pagehide"));
+    await act(async () => { await Promise.resolve(); });
+    unmount();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][1].keepalive).toBe(true);
+  });
+
+  test("unmount without edits never flushes", () => {
+    const { unmount } = renderWorkspace();
+    unmount();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("an older flush finishing cannot clear the newer flush's deduplication", async () => {
+    const first = deferred<Response>();
+    const second = deferred<Response>();
+    fetchMock.mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise);
+    const { unmount } = renderWorkspace();
+    fireEvent.click(getNotesToolbarToggle("Show notes"));
+    const textarea = screen.getByPlaceholderText(notesPlaceholder);
+    fireEvent.change(textarea, { target: { value: "First hidden draft" } });
+    fireEvent(window, new Event("pagehide"));
+    fireEvent.change(textarea, { target: { value: "Second hidden draft" } });
+    fireEvent(window, new Event("pagehide"));
+    await act(async () => { first.resolve(new Response(null, { status: 200 })); await first.promise; });
+    fireEvent(window, new Event("pagehide"));
+    unmount();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][1].body).toBe(JSON.stringify({ content: "Second hidden draft" }));
+    await act(async () => { second.resolve(new Response(null, { status: 200 })); await second.promise; });
+  });
+
   test("saves after the debounce and returns the indicator to idle", async () => {
     renderWorkspace();
     fireEvent.click(getNotesToolbarToggle("Show notes"));
@@ -644,7 +741,10 @@ describe("BoardWorkspace note autosave", () => {
           target: { value: "Cannot create an abort handle" },
         }),
       ).toThrow("Abort support is unavailable.");
-      expect(fetchMock).not.toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/boards/alpha/note", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: "Cannot create an abort handle" }), keepalive: true,
+      });
     } finally {
       vi.unstubAllGlobals();
     }
