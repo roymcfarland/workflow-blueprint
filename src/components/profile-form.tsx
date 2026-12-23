@@ -82,11 +82,11 @@ export function ProfileForm({ user }: ProfileFormProps) {
     <form className="space-y-7" onSubmit={onSubmit}>
       <div className="auto-fit-grid gap-4 [--auto-fit-min:16rem]">
         <Field error={errors.name?.message} htmlFor="profile-name" label="Name">
-          <BlueprintInput id="profile-name" {...register("name")} />
+          <BlueprintInput id="profile-name" autoComplete="name" {...register("name")} />
         </Field>
 
         <Field error={errors.email?.message} htmlFor="profile-email" label="Email">
-          <BlueprintInput id="profile-email" type="email" {...register("email")} />
+          <BlueprintInput id="profile-email" type="email" autoComplete="email" {...register("email")} />
         </Field>
       </div>
 

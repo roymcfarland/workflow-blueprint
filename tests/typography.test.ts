@@ -91,3 +91,24 @@ describe("typography cascade", () => {
     expect(hasTypeToken(`:root { --text-${name}: ${size}; --text-${name}--line-height: ${lineHeight}; }`, name, size, lineHeight)).toBe(false);
   });
 });
+
+test("task-detail value utilities cannot be defeated by a control font override", () => {
+  const component = readFileSync(resolve(process.cwd(), "src/components/board-workspace.tsx"), "utf8");
+  const modal = component.slice(component.indexOf("function TaskDetailModal"), component.indexOf("export function BoardWorkspace"));
+  for (const name of ["Task status", "Task priority", "Due date", "Task recurrence", "New label text", "New checklist item"]) {
+    expect(modal).toMatch(new RegExp(`aria-label="${name}"\\s+className="[^"\\n]*\\bfont-medium\\b`));
+  }
+  expect(modal).toMatch(/aria-label="Description"\s+className="[^"\n]*font-normal leading-relaxed/);
+  const overrides: string[] = [];
+  parse(css).walkRules((rule) => {
+    if (!controls.test(rule.selector) && !rule.selector.includes("blueprint-control")) return;
+    let layer: string | undefined;
+    for (let parent: Node | undefined = rule.parent; parent; parent = parent.parent) {
+      if (parent.type === "atrule" && (parent as AtRule).name === "layer") layer = (parent as AtRule).params;
+    }
+    rule.walkDecls(/^(font|font-weight|line-height)$/, (decl) => {
+      if (layer !== "base") overrides.push(`${rule.selector}: ${decl.prop}`);
+    });
+  });
+  expect(overrides).toEqual([]);
+});

@@ -863,7 +863,7 @@ function SortableDashboardSubtaskRow({
     <div
       className={cn(
         "flex items-center gap-2 text-sm text-text-primary",
-        subtask.isComplete && "text-text-muted line-through",
+        subtask.isComplete && !isEditing && "text-text-muted line-through",
         isDragging && "opacity-60",
       )}
       ref={(element) => { setNodeRef(element); rowRef(element); }}

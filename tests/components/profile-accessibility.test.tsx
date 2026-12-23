@@ -60,3 +60,9 @@ test("labels identify each input and successful saves clear every password field
     expect((screen.getByLabelText(label) as HTMLInputElement).value).toBe("");
   }
 });
+
+test("profile identity fields declare their autofill purposes", () => {
+  renderForm();
+  expect(screen.getByLabelText("Name").getAttribute("autocomplete")).toBe("name");
+  expect(screen.getByLabelText("Email").getAttribute("autocomplete")).toBe("email");
+});

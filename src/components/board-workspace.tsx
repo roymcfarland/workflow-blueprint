@@ -460,7 +460,7 @@ function BoardHeaderControls({
   return (
     <div className="w-full rounded-lg border border-line-strong bg-surface-control p-2.5 sm:w-auto xl:shrink-0">
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-end">
-        <BlueprintButton className="h-10 shrink-0 px-3.5" onClick={onNewTask} variant="hero">
+        <BlueprintButton data-new-task className="h-10 shrink-0 px-3.5" onClick={onNewTask} variant="hero">
           <Plus className="h-4 w-4" />
           New task
         </BlueprintButton>
@@ -639,7 +639,7 @@ function PanelSubtaskEditorRow({
       aria-busy={isSaving || undefined}
       ref={(element) => { setNodeRef(element); rowRef(element); }}
       className={cn(
-        "group flex items-center gap-2 px-1 py-0",
+        "group group/subtask flex items-center gap-2 px-1 py-0",
         row.isComplete && "opacity-80",
       )}
       style={{
@@ -702,7 +702,7 @@ function PanelSubtaskEditorRow({
       </button>
       <button
         aria-label="Remove subtask"
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-muted transition hover:text-danger"
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-muted opacity-0 transition hover:text-danger group-hover/subtask:opacity-100 group-focus-within/subtask:opacity-100 [@media(hover:none)]:opacity-100"
         disabled={disabled}
         onClick={onRemove}
         type="button"
@@ -1476,7 +1476,7 @@ function TaskPreview({
     : 0;
 
   return (
-    <div className="blueprint-note w-full overflow-hidden text-left text-text-primary">
+    <div className="group/task blueprint-note w-full overflow-hidden text-left text-text-primary">
       <div className="h-1.5" style={getStatusAccentStyle(task.status)} />
       <div className="space-y-2 p-4">
         <div className="flex items-start justify-between gap-3">
@@ -1495,7 +1495,7 @@ function TaskPreview({
             {onComplete && task.status !== "DONE" && task.status !== "ARCHIVED" ? (
               <button
                 aria-label={`Mark ${task.title} done`}
-                className="blueprint-action flex h-7 w-7 shrink-0 items-center justify-center rounded-md p-1"
+                className="blueprint-action flex h-7 w-7 shrink-0 items-center justify-center rounded-md p-1 opacity-0 group-hover/task:opacity-100 group-focus-within/task:opacity-100 [@media(hover:none)]:opacity-100"
                 onClick={(event) => { event.stopPropagation(); onComplete(task); }}
                 onMouseDown={(event) => event.stopPropagation()}
                 type="button"
@@ -1504,7 +1504,7 @@ function TaskPreview({
             {onOpenDetail && !presentation ? (
               <button
                 aria-label="Edit task details"
-                className="blueprint-action rounded-md p-1"
+                className="blueprint-action rounded-md p-1 opacity-0 group-hover/task:opacity-100 group-focus-within/task:opacity-100 [@media(hover:none)]:opacity-100"
                 onClick={(event) => {
                   event.stopPropagation();
                   onOpenDetail(task);
@@ -1725,7 +1725,7 @@ function SortableListTaskRow({
       ) : null}
       <div
         className={cn(
-          "overflow-hidden rounded-lg border border-line-strong bg-surface-control",
+          "group/task overflow-hidden rounded-lg border border-line-strong bg-surface-control",
           isDragging && "invisible",
         )}
       >
@@ -1743,7 +1743,7 @@ function SortableListTaskRow({
             {task.status !== "DONE" && task.status !== "ARCHIVED" ? (
               <button
                 aria-label={`Mark ${task.title} done`}
-                className="blueprint-action flex h-7 w-7 shrink-0 items-center justify-center rounded-md p-1"
+                className="blueprint-action flex h-7 w-7 shrink-0 items-center justify-center rounded-md p-1 opacity-0 group-hover/task:opacity-100 group-focus-within/task:opacity-100 [@media(hover:none)]:opacity-100"
                 onClick={(event) => { event.stopPropagation(); onComplete(task); }}
                 onMouseDown={(event) => event.stopPropagation()}
                 type="button"
@@ -1751,7 +1751,7 @@ function SortableListTaskRow({
             ) : null}
             <button
               aria-label="Edit task details"
-              className="blueprint-action rounded-md p-1"
+              className="blueprint-action rounded-md p-1 opacity-0 group-hover/task:opacity-100 group-focus-within/task:opacity-100 [@media(hover:none)]:opacity-100"
               onClick={(event) => {
                 event.stopPropagation();
                 onOpenDetail(task);
@@ -2552,7 +2552,7 @@ function TaskDetailModal({
             <span>Status</span>
             <select
               aria-label="Task status"
-              className="blueprint-control h-9 w-full rounded-md px-2 text-sm outline-none transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
+              className="blueprint-control h-9 w-full rounded-md px-2 text-sm font-medium outline-none transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
               disabled={saving}
               onChange={(event) => { void saveField({ status: event.target.value as TaskStatus }); }}
               value={task.status}
@@ -2565,7 +2565,7 @@ function TaskDetailModal({
             <span>Priority</span>
             <select
               aria-label="Task priority"
-              className="blueprint-control h-9 w-full rounded-md px-2 text-sm outline-none transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
+              className="blueprint-control h-9 w-full rounded-md px-2 text-sm font-medium outline-none transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
               disabled={saving}
               onChange={(event) => {
                 const next = event.target.value as ItemPriority;
@@ -2586,7 +2586,7 @@ function TaskDetailModal({
             <span>Due date</span>
             <input
               aria-label="Due date"
-              className="blueprint-control h-9 w-full rounded-md px-2 text-sm outline-none transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
+              className="blueprint-control h-9 w-full rounded-md px-2 text-sm font-medium outline-none transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
               disabled={saving}
               onChange={(event) => {
                 const next = event.target.value;
@@ -2607,7 +2607,7 @@ function TaskDetailModal({
             <span>Repeat</span>
             <select
               aria-label="Task recurrence"
-              className="blueprint-control h-9 w-full rounded-md px-2 text-sm outline-none transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
+              className="blueprint-control h-9 w-full rounded-md px-2 text-sm font-medium outline-none transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
               disabled={saving}
               onChange={(event) => {
                 const next = event.target.value as RecurrencePattern;
@@ -2635,7 +2635,7 @@ function TaskDetailModal({
           <span>Description</span>
           <textarea
             aria-label="Description"
-            className="blueprint-control min-h-[6rem] w-full rounded-md px-2 py-1.5 text-sm outline-none transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
+            className="blueprint-control min-h-[6rem] w-full rounded-md px-2 py-1.5 text-sm font-normal leading-relaxed outline-none transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
             disabled={saving}
             onBlur={() => {
               descriptionFocusedRef.current = false;
@@ -2678,10 +2678,10 @@ function TaskDetailModal({
               ))}
             </div>
           ) : null}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <input
               aria-label="New label text"
-              className="blueprint-control h-8 flex-1 rounded-md px-2 text-sm outline-none transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
+              className="blueprint-control h-8 flex-1 rounded-md px-2 text-sm font-medium outline-none transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
               disabled={saving}
               maxLength={30}
               onChange={(event) => setLabelText(event.target.value)}
@@ -2694,7 +2694,7 @@ function TaskDetailModal({
               placeholder="Add a label..."
               value={labelText}
             />
-            <div className="flex gap-1">
+            <div className="flex flex-wrap gap-1">
               {labelColorPalette.map((color) => (
                 <button
                   aria-label={`Label color ${color}`}
@@ -2771,7 +2771,7 @@ function TaskDetailModal({
           <div className="flex items-center gap-2">
             <input
               aria-label="New checklist item"
-              className="blueprint-control h-8 flex-1 rounded-md px-2 text-sm outline-none transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
+              className="blueprint-control h-8 flex-1 rounded-md px-2 text-sm font-medium outline-none transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
               disabled={saving}
               maxLength={180}
               onChange={(event) => setChecklistText(event.target.value)}
@@ -2914,6 +2914,16 @@ export function BoardWorkspace({
   const reorderGenerationRef = useRef(0);
   const reorderPersistChainRef = useRef(Promise.resolve());
   const tasksRef = useRef(tasks);
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const deleteFocusRef = useRef<HTMLButtonElement | null>(null);
+
+  useLayoutEffect(() => {
+    if (deleteFocusRef.current) {
+      deleteFocusRef.current.focus();
+      deleteFocusRef.current = null;
+    }
+  }, [tasks]);
+
   const openedInitialTaskIdsRef = useRef(new Set<string>());
 
   useLayoutEffect(() => {
@@ -3240,6 +3250,10 @@ export function BoardWorkspace({
       throw new Error(formatApiFailure(response, body.message, "Unable to delete task."));
     }
 
+    const deletedTask = tasksRef.current.find((task) => task.id === taskId)!;
+    deleteFocusRef.current = workspaceRef.current!.querySelector<HTMLButtonElement>(
+      `button[aria-label="Add task to ${statusLabels[deletedTask.status]}"]`,
+    ) ?? workspaceRef.current!.querySelector<HTMLButtonElement>("[data-new-task]");
     setTasks((current) => current.filter((task) => task.id !== taskId));
     setTaskSaveStatus("saved");
     setTaskSaveMessage("Task removed");
@@ -3440,6 +3454,7 @@ export function BoardWorkspace({
 
   return (
     <div
+      ref={workspaceRef}
       className={cn(
         "space-y-6",
         viewMode === "board" && "lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:gap-6 lg:space-y-0",
