@@ -88,11 +88,20 @@ import {
   type ArchiveMode,
   type ViewMode,
 } from "@/lib/board-preferences";
+import { BoardFilterBar } from "@/components/board-filter-bar";
 import type { BoardSnapshot, SerializedTask } from "@/lib/data";
 import { keepSubtaskOrder, SUBTASK_COMPLETION_MOVE_DELAY_MS } from "@/lib/subtask-order";
 import { useSubtaskMoveAnimation } from "@/lib/subtask-move-animation";
 import { formatShortDate, cn } from "@/lib/utils";
 import type { TaskFieldsInput, TaskInput } from "@/lib/validators";
+
+import {
+  EMPTY_TASK_FILTER,
+  filterTasks,
+  hasTaskFilters,
+  isOverdue,
+  startOfTodayUtc,
+} from "@/lib/task-filter";
 
 const boardViewOptions = [
   { label: "Board", value: "board" },
@@ -178,14 +187,6 @@ function completedSubtaskCount(task: SerializedTask) {
   return task.subtasks.filter((subtask) => subtask.isComplete).length;
 }
 
-// Due dates are stored as UTC-midnight, date-only values. Express "today" on the
-// same UTC-midnight basis (built from the viewer's local calendar day) so the
-// overdue / due-soon comparison compares calendar days, not instants.
-function startOfTodayUtc() {
-  const now = new Date();
-  return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
-}
-
 function isDueSoon(task: SerializedTask) {
   if (!task.dueDate || task.completedAt || !activeBoardStatuses.includes(task.status)) {
     return false;
@@ -197,14 +198,6 @@ function isDueSoon(task: SerializedTask) {
   sevenDaysFromNow.setUTCDate(today.getUTCDate() + 7);
 
   return dueDate >= today && dueDate <= sevenDaysFromNow;
-}
-
-function isOverdue(task: SerializedTask) {
-  if (!task.dueDate || task.completedAt || !activeBoardStatuses.includes(task.status)) {
-    return false;
-  }
-
-  return new Date(task.dueDate) < startOfTodayUtc();
 }
 
 function groupTasks(tasks: SerializedTask[]) {
@@ -1575,6 +1568,7 @@ function TaskPreview({
 }
 
 function SortableTaskCard({
+  reorderDisabled,
   onOpenDetail,
   onComplete,
   onRename,
@@ -1584,6 +1578,7 @@ function SortableTaskCard({
   subtasksPanelTaskId,
   task,
 }: {
+  reorderDisabled: boolean;
   onComplete: (task: SerializedTask) => void;
   onOpenDetail: (task: SerializedTask) => void;
   onRename: (task: SerializedTask, title: string) => Promise<void>;
@@ -1604,6 +1599,7 @@ function SortableTaskCard({
     isDragging,
   } = useSortable({
     id: task.id,
+    disabled: reorderDisabled,
   });
   const reduceMotion = usePrefersReducedMotion();
 
@@ -1644,7 +1640,14 @@ function SortableTaskCard({
               type="button"
               {...attributes}
               {...listeners}
+              aria-disabled={reorderDisabled || undefined}
+              aria-describedby={reorderDisabled ? `${task.id}-reorder-disabled` : attributes["aria-describedby"]}
             >
+              {reorderDisabled ? (
+                <span className="sr-only" id={`${task.id}-reorder-disabled`}>
+                  Clear filters to reorder
+                </span>
+              ) : null}
               <GripVertical className="h-4 w-4" />
             </button>
           }
@@ -1672,6 +1675,7 @@ function SortableTaskCard({
 }
 
 function SortableListTaskRow({
+  reorderDisabled,
   onOpenDetail,
   onComplete,
   onRename,
@@ -1681,6 +1685,7 @@ function SortableListTaskRow({
   subtasksPanelTaskId,
   task,
 }: {
+  reorderDisabled: boolean;
   onComplete: (task: SerializedTask) => void;
   onOpenDetail: (task: SerializedTask) => void;
   onRename: (task: SerializedTask, title: string) => Promise<void>;
@@ -1700,7 +1705,7 @@ function SortableListTaskRow({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: task.id });
+  } = useSortable({ id: task.id, disabled: reorderDisabled });
 
   return (
     <div
@@ -1788,7 +1793,14 @@ function SortableListTaskRow({
               type="button"
               {...attributes}
               {...listeners}
+              aria-disabled={reorderDisabled || undefined}
+              aria-describedby={reorderDisabled ? `${task.id}-reorder-disabled` : attributes["aria-describedby"]}
             >
+              {reorderDisabled ? (
+                <span className="sr-only" id={`${task.id}-reorder-disabled`}>
+                  Clear filters to reorder
+                </span>
+              ) : null}
               <GripVertical className="h-5 w-5 text-text-muted" />
             </button>
           </div>
@@ -2052,6 +2064,7 @@ function QuickAddTaskInput({
 
 function ListViewStatusBody({
   onCreateTask,
+  reorderDisabled,
   onOpenDetail,
   onComplete,
   onQuickAddOpenChange,
@@ -2062,9 +2075,11 @@ function ListViewStatusBody({
   quickAddOpen,
   status,
   subtasksPanelTaskId,
+  hasUnfilteredTasks,
   tasks,
 }: {
   onCreateTask: (title: string, status: TaskStatus) => Promise<void>;
+  reorderDisabled: boolean;
   onComplete: (task: SerializedTask) => void;
   onOpenDetail: (task: SerializedTask) => void;
   onQuickAddOpenChange: (open: boolean) => void;
@@ -2075,6 +2090,7 @@ function ListViewStatusBody({
   quickAddOpen: boolean;
   status: TaskStatus;
   subtasksPanelTaskId: string | null;
+  hasUnfilteredTasks: boolean;
   tasks: SerializedTask[];
 }) {
   const { setNodeRef, isOver } = useDroppable({
@@ -2094,6 +2110,7 @@ function ListViewStatusBody({
         {tasks.map((task) => (
           <SortableListTaskRow
             key={task.id}
+            reorderDisabled={reorderDisabled}
             onComplete={onComplete}
             onOpenDetail={onOpenDetail}
             onRename={onRenameTask}
@@ -2107,7 +2124,7 @@ function ListViewStatusBody({
       </SortableContext>
       {tasks.length === 0 ? (
         <div className="rounded-lg border border-dashed border-line-soft px-4 py-5 text-center text-sm text-text-muted">
-          Nothing here yet — drag a card here from another lane.
+          {hasUnfilteredTasks ? "No matching tasks" : "Nothing here yet — drag a card here from another lane."}
         </div>
       ) : null}
       <QuickAddTask
@@ -2122,6 +2139,7 @@ function ListViewStatusBody({
 
 function BoardColumn({
   onCreateTask,
+  reorderDisabled,
   onOpenDetail,
   onComplete,
   onQuickAddOpenChange,
@@ -2132,9 +2150,11 @@ function BoardColumn({
   quickAddOpen,
   status,
   subtasksPanelTaskId,
+  hasUnfilteredTasks,
   tasks,
 }: {
   onCreateTask: (title: string, status: TaskStatus) => Promise<void>;
+  reorderDisabled: boolean;
   onComplete: (task: SerializedTask) => void;
   onOpenDetail: (task: SerializedTask) => void;
   onQuickAddOpenChange: (open: boolean) => void;
@@ -2145,6 +2165,7 @@ function BoardColumn({
   quickAddOpen: boolean;
   status: TaskStatus;
   subtasksPanelTaskId: string | null;
+  hasUnfilteredTasks: boolean;
   tasks: SerializedTask[];
 }) {
   const { setNodeRef, isOver } = useDroppable({
@@ -2177,6 +2198,7 @@ function BoardColumn({
           {tasks.map((task) => (
             <SortableTaskCard
               key={task.id}
+            reorderDisabled={reorderDisabled}
               onComplete={onComplete}
               onOpenDetail={onOpenDetail}
               onRename={onRenameTask}
@@ -2191,7 +2213,7 @@ function BoardColumn({
 
         {tasks.length === 0 ? (
           <div className="rounded-lg border border-dashed border-line-soft px-4 py-6 text-center text-sm text-text-muted">
-            Drop a task here
+            {hasUnfilteredTasks ? "No matching tasks" : "Drop a task here"}
           </div>
         ) : null}
       </div>
@@ -2889,6 +2911,16 @@ export function BoardWorkspace({
   const router = useRouter();
   const { showToast } = useToast();
   const [tasks, setTasks] = useState(board.tasks);
+  const [filterState, setFilterState] = useState({ slug: board.slug, criteria: EMPTY_TASK_FILTER });
+  if (filterState.slug !== board.slug) {
+    // Reset during render so a board switch never commits the previous board's filters.
+    setFilterState({ slug: board.slug, criteria: EMPTY_TASK_FILTER });
+  }
+  const criteria = filterState.criteria;
+  const filtered = hasTaskFilters(criteria);
+  const criteriaRef = useRef(criteria);
+  const searchRef = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => { criteriaRef.current = criteria; }, [criteria]);
   const [viewMode, setViewMode] = useState<ViewMode>(VIEW_MODE_DEFAULT);
   const [archiveMode, setArchiveMode] = useState<ArchiveMode>(ARCHIVE_MODE_DEFAULT);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
@@ -2925,6 +2957,19 @@ export function BoardWorkspace({
       deleteFocusRef.current = null;
     }
   }, [tasks]);
+
+  useEffect(() => {
+    const focusSearch = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.defaultPrevented) return;
+      const target = event.target instanceof Element ? event.target : document.activeElement;
+      if ((target && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) ||
+        document.querySelector('[role="dialog"], [role="menu"]')) return;
+      event.preventDefault();
+      searchRef.current?.focus();
+    };
+    window.addEventListener("keydown", focusSearch);
+    return () => window.removeEventListener("keydown", focusSearch);
+  }, []);
 
   const openedInitialTaskIdsRef = useRef(new Set<string>());
 
@@ -3100,7 +3145,13 @@ export function BoardWorkspace({
     };
   }, [board.slug, noteDraft]);
 
-  const grouped = groupTasks(tasks);
+  const unfilteredGrouped = groupTasks(tasks);
+  const grouped = groupTasks(filterTasks(tasks, criteria));
+  const labels = [...new Set(tasks.flatMap((task) => (task.labels ?? []).map((label) => label.text)))].sort();
+  const clearFilters = () => {
+    setFilterState({ slug: board.slug, criteria: EMPTY_TASK_FILTER });
+    searchRef.current?.focus();
+  };
   const visibleStatuses =
     archiveMode === "on" ? boardStatuses : boardStatuses.filter((status) => status !== "ARCHIVED");
   const isEmpty = tasks.length === 0;
@@ -3115,6 +3166,7 @@ export function BoardWorkspace({
     await previous;
 
     try {
+      if (hasTaskFilters(criteriaRef.current)) return;
       const items = nextTasks.filter((task) =>
         acknowledgedOrderRef.current.get(task.id) !== taskOrderSignature(task),
       ).map((task) => ({ taskId: task.id, status: task.status, sortOrder: task.sortOrder }));
@@ -3205,6 +3257,11 @@ export function BoardWorkspace({
       );
     }
 
+    if (!taskId && hasTaskFilters(criteriaRef.current) && filterTasks([body.task], criteriaRef.current).length === 0) {
+      showToast("Task added. Hidden by current filters.", "success", {
+        label: "Clear filters", onAction: clearFilters,
+      });
+    }
     acknowledgedOrderRef.current.set(body.task.id, taskOrderSignature(body.task));
     setTasks((current) => mergeTask(current, body.task!));
     if (notifyStatus && values.status && previousStatus && previousStatus !== body.task.status) {
@@ -3269,6 +3326,7 @@ export function BoardWorkspace({
   }
 
   const handleDragStart = (event: DragStartEvent) => {
+    if (hasTaskFilters(criteriaRef.current)) return;
     tasksAtDragStartRef.current = tasksRef.current.map((task) => ({
       ...task,
       subtasks: task.subtasks.map((subtask) => ({ ...subtask })),
@@ -3277,6 +3335,7 @@ export function BoardWorkspace({
   };
 
   const handleDragOver = (event: DragOverEvent) => {
+    if (hasTaskFilters(criteriaRef.current)) return;
     const { active, over } = event;
     if (!over || active.id === over.id) {
       return;
@@ -3301,6 +3360,7 @@ export function BoardWorkspace({
   };
 
   const handleDragEnd = async (event: DragEndEvent) => {
+    if (hasTaskFilters(criteriaRef.current)) return;
     setActiveTaskId(null);
     const baseline = tasksAtDragStartRef.current;
     tasksAtDragStartRef.current = null;
@@ -3398,6 +3458,8 @@ export function BoardWorkspace({
           {visibleStatuses.map((status) => (
             <div className={cn(kanbanLaneItemClassName, "lg:h-full")} key={status}>
               <BoardColumn
+                reorderDisabled={filtered}
+                hasUnfilteredTasks={unfilteredGrouped[status].length > 0}
                 onCreateTask={handleQuickCreateTask}
                 onComplete={handleComplete}
                 onOpenDetail={(task) => setDetailTaskId(task.id)}
@@ -3429,6 +3491,8 @@ export function BoardWorkspace({
                 </div>
               </div>
               <ListViewStatusBody
+                reorderDisabled={filtered}
+                hasUnfilteredTasks={unfilteredGrouped[status].length > 0}
                 onCreateTask={handleQuickCreateTask}
                 onComplete={handleComplete}
                 onOpenDetail={(task) => setDetailTaskId(task.id)}
@@ -3499,6 +3563,19 @@ export function BoardWorkspace({
           </div>
         </div>
       </div>
+
+      <BoardFilterBar
+        criteria={criteria}
+        labels={labels}
+        matchingCount={visibleStatuses.reduce((count, status) => count + grouped[status].length, 0)}
+        totalCount={visibleStatuses.reduce((count, status) => count + unfilteredGrouped[status].length, 0)}
+        onChange={(next) => {
+          if (activeTaskId) handleDragCancel();
+          setFilterState({ slug: board.slug, criteria: next });
+        }}
+        onClear={clearFilters}
+        searchRef={searchRef}
+      />
 
       {isEmpty ? (
         <BlueprintCard className="p-8 text-center sm:p-12" surface="flat">

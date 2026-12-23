@@ -4,6 +4,8 @@
 
 Workflow Blueprint is an invite-gated Next.js App Router task-planning workspace — board-based tasks, subtasks, recurring work, notes, profile settings, Resend-backed transactional email, and a per-visitor demo sandbox — with a first-class **agent-access layer**: per-user scoped API tokens, a full read/write external REST API (`/api/external/v1/*`), and an in-repo **MCP server** (`/api/external/v1/mcp`) so a user's AI agents can run their own boards, tasks, and subtasks headlessly.
 
+Boards support search across task titles, descriptions, subtasks and labels in both Board and List views, with priority, due-date and label filters. Press `/` on the board to focus search; Clear filters restores all tasks and reordering. Filters reset when you change boards.
+
 The live deployment is at [https://www.workflowblueprint.io](https://www.workflowblueprint.io).
 
 ## What this repo demonstrates
@@ -103,7 +105,7 @@ At config time, `SUPABASE_CA_PEM` is materialized as a public, mode-0644 PEM in 
 
 Vercel Cron runs `/api/cron/recurring-tasks` daily at 09:00 UTC. The job rolls over recurring tasks whose full interval has elapsed. It resets each due recurring task in place to `dueDate` today and `IN_PROGRESS`, clears `completedAt`/`archivedAt`, and marks all subtasks incomplete, regardless of whether the task was previously open, done, or archived. Tasks deleted during rollover are reported as skipped. After rollover commits, the job attempts to purge expired demo accounts and reports purge errors separately.
 
-Due dates are date-only UTC values stored at UTC midnight. Dashboard buckets use UTC days; the board view compares against the viewer's local calendar day on a UTC-midnight basis, so these views can disagree near midnight outside UTC by design (`src/lib/data.ts`, `src/components/board-workspace.tsx`).
+Due dates are date-only UTC values stored at UTC midnight. Dashboard buckets use UTC days; the board view compares against the viewer's local calendar day on a UTC-midnight basis, so these views can disagree near midnight outside UTC by design (`src/lib/data.ts`, `src/lib/task-filter.ts`, `src/components/board-workspace.tsx`).
 
 ## External API v1
 
