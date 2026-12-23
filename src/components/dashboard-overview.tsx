@@ -1218,11 +1218,17 @@ function OverdueDueSoonPanel({
   overdueTasks,
   dueTodayTasks,
   dueSoonTasks,
+  overdueCount,
+  dueTodayCount,
+  dueSoonCount,
 }: {
   dragHandle?: ReactNode;
   overdueTasks: DashboardTaskSummary[];
   dueTodayTasks: DashboardTaskSummary[];
   dueSoonTasks: DashboardTaskSummary[];
+  overdueCount: number;
+  dueTodayCount: number;
+  dueSoonCount: number;
 }) {
   const router = useRouter();
   const [overdueItems, setOverdueItems] = useState(overdueTasks);
@@ -1230,6 +1236,10 @@ function OverdueDueSoonPanel({
   const [dueSoonItems, setDueSoonItems] = useState(dueSoonTasks);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const overdueTotal = overdueCount - (overdueTasks.length - overdueItems.length);
+  const dueTodayTotal = dueTodayCount - (dueTodayTasks.length - dueTodayItems.length);
+  const dueSoonTotal = dueSoonCount - (dueSoonTasks.length - dueSoonItems.length);
 
   async function markDone(taskId: string) {
     const previousOverdue = overdueItems;
@@ -1272,7 +1282,7 @@ function OverdueDueSoonPanel({
               {dragHandle}
               <h2 className="blueprint-display text-xl text-text-primary sm:text-2xl">Overdue</h2>
             </div>
-            <span className="blueprint-eyebrow">{overdueItems.length}</span>
+            <span className="blueprint-eyebrow">{overdueTotal}</span>
           </div>
           {error ? <p className="text-sm text-danger">{error}</p> : null}
           {overdueItems.length === 0 ? (
@@ -1292,12 +1302,15 @@ function OverdueDueSoonPanel({
               ))}
             </div>
           )}
+          {overdueTotal > overdueItems.length ? (
+            <p className="text-sm text-text-muted">+{overdueTotal - overdueItems.length} more</p>
+          ) : null}
         </div>
 
         <div className="space-y-3 border-t border-line-soft pt-5">
           <div className="flex items-center justify-between gap-3">
             <h2 className="blueprint-display text-xl text-text-primary sm:text-2xl">Due Today</h2>
-            <span className="blueprint-eyebrow">{dueTodayItems.length}</span>
+            <span className="blueprint-eyebrow">{dueTodayTotal}</span>
           </div>
           {dueTodayItems.length === 0 ? (
             <p className="rounded-lg border border-dashed border-line-soft px-4 py-5 text-center text-sm text-text-muted">
@@ -1316,12 +1329,15 @@ function OverdueDueSoonPanel({
               ))}
             </div>
           )}
+          {dueTodayTotal > dueTodayItems.length ? (
+            <p className="text-sm text-text-muted">+{dueTodayTotal - dueTodayItems.length} more</p>
+          ) : null}
         </div>
 
         <div className="space-y-3 border-t border-line-soft pt-5">
           <div className="flex items-center justify-between gap-3">
             <h2 className="blueprint-display text-xl text-text-primary sm:text-2xl">Due Soon</h2>
-            <span className="blueprint-eyebrow">next 3 days</span>
+            <span className="blueprint-eyebrow">{dueSoonTotal}</span>
           </div>
           {dueSoonItems.length === 0 ? (
             <p className="rounded-lg border border-dashed border-line-soft px-4 py-5 text-center text-sm text-text-muted">
@@ -1340,6 +1356,9 @@ function OverdueDueSoonPanel({
               ))}
             </div>
           )}
+          {dueSoonTotal > dueSoonItems.length ? (
+            <p className="text-sm text-text-muted">+{dueSoonTotal - dueSoonItems.length} more</p>
+          ) : null}
         </div>
       </div>
     </BlueprintCard>
@@ -1354,21 +1373,15 @@ function startOfUtcDay(date: Date) {
 
 function ThisWeekPanel({
   dragHandle,
-  upcomingTasks,
+  weekDayCounts,
 }: {
   dragHandle?: ReactNode;
-  upcomingTasks: DashboardTaskSummary[];
+  weekDayCounts: number[];
 }) {
   const today = startOfUtcDay(new Date());
   const days = Array.from({ length: 7 }, (_, index) => {
     const date = new Date(today.getTime() + index * dayInMs);
-    const count = upcomingTasks.filter((task) => {
-      if (!task.dueDate) {
-        return false;
-      }
-
-      return startOfUtcDay(new Date(task.dueDate)).getTime() === date.getTime();
-    }).length;
+    const count = weekDayCounts[index];
 
     return { date, count };
   });
@@ -1542,6 +1555,9 @@ function DashboardSections({ data, isAdmin }: { data: DashboardSnapshot; isAdmin
                   {(handle) => (
                     <OverdueDueSoonPanel
                       dragHandle={handle}
+                      overdueCount={data.overdueCount}
+                      dueTodayCount={data.dueTodayCount}
+                      dueSoonCount={data.dueSoonCount}
                       dueSoonTasks={data.dueSoonTasks}
                       dueTodayTasks={data.dueTodayTasks}
                       key={overdueDueSoonPanelKey}
@@ -1555,7 +1571,7 @@ function DashboardSections({ data, isAdmin }: { data: DashboardSnapshot; isAdmin
             if (id === "this-week") {
               return (
                 <SortableSection id="this-week" key="this-week" label="This Week">
-                  {(handle) => <ThisWeekPanel dragHandle={handle} upcomingTasks={data.upcomingTasks} />}
+                  {(handle) => <ThisWeekPanel dragHandle={handle} weekDayCounts={data.weekDayCounts} />}
                 </SortableSection>
               );
             }

@@ -247,6 +247,38 @@ describe("task detail routes", () => {
     });
   });
 
+  test("PATCH accepts one field and strips stale subtasks without deleting them", async () => {
+    const { task, user } = await seedTask();
+    authenticate(user);
+    const subtask = await prisma.subtask.create({ data: {
+      id: randomUUID(), taskId: task.id, title: "Another tab's step", sortOrder: 0,
+    } });
+    const response = await updateTask(
+      jsonRequest(`/api/tasks/${task.id}`, { title: "Partial rename", subtasks: [] }, { method: "PATCH" }),
+      taskParams(task.id),
+    );
+    const body = await expectTaskResponse(response);
+    expect(body.task).toMatchObject({ title: "Partial rename", status: "ON_DECK", priority: "NONE" });
+    await expect(prisma.subtask.findUnique({ where: { id: subtask.id } })).resolves.toEqual(subtask);
+  });
+
+  test("PATCH accepts a priority-only edit", async () => {
+    const { task, user } = await seedTask();
+    authenticate(user);
+    const response = await updateTask(
+      jsonRequest(`/api/tasks/${task.id}`, { priority: "HIGH" }, { method: "PATCH" }), taskParams(task.id),
+    );
+    expect((await expectTaskResponse(response)).task).toMatchObject({ title: task.title, priority: "HIGH" });
+  });
+
+  test.each([{}, { subtasks: [] }])("PATCH rejects a payload with no supported fields: %j", async (fields) => {
+    const { task, user } = await seedTask();
+    authenticate(user);
+    await expectErrorResponse(await updateTask(
+      jsonRequest(`/api/tasks/${task.id}`, fields, { method: "PATCH" }), taskParams(task.id),
+    ), 400, "Include at least one task field.");
+  });
+
   test("PATCH rejects an empty title", async () => {
     const { task, user } = await seedTask();
     authenticate(user);

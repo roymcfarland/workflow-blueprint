@@ -191,6 +191,12 @@ describe("external MCP protocol through the real handler", () => {
       ]));
       expect(dashboard).not.toHaveProperty("activeTokens");
       expect(dashboard.totalTaskCount).toBe(1);
+      expect(dashboard).toMatchObject({
+        overdueCount: 0,
+        dueTodayCount: 0,
+        dueSoonCount: 0,
+        weekDayCounts: [0, 0, 0, 0, 0, 0, 0],
+      });
       expect(dashboard).toEqual(expectedDashboard);
     },
   );

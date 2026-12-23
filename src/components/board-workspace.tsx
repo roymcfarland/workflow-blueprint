@@ -88,7 +88,7 @@ import type { BoardSnapshot, SerializedTask } from "@/lib/data";
 import { keepSubtaskOrder, SUBTASK_COMPLETION_MOVE_DELAY_MS } from "@/lib/subtask-order";
 import { useSubtaskMoveAnimation } from "@/lib/subtask-move-animation";
 import { formatShortDate, cn } from "@/lib/utils";
-import type { TaskInput } from "@/lib/validators";
+import type { TaskFieldsInput, TaskInput } from "@/lib/validators";
 
 const boardViewOptions = [
   { label: "Board", value: "board" },
@@ -245,6 +245,10 @@ function tasksBoardLayoutSignature(tasks: SerializedTask[]): string {
   return boardStatuses.map((status) => grouped[status].map((task) => task.id).join(",")).join("|");
 }
 
+function taskOrderSignature(task: Pick<SerializedTask, "status" | "sortOrder">) {
+  return `${task.status}:${task.sortOrder}`;
+}
+
 /** Prefer pointer containment (scrollable lanes, dense columns), fall back for gaps between lanes. */
 const kanbanCollisionDetection: CollisionDetection = (args) => {
   const within = pointerWithin(args);
@@ -325,23 +329,6 @@ function mergeTask(tasks: SerializedTask[], nextTask: SerializedTask) {
     : [...tasks, nextTask];
 
   return normalizeTasks(nextTasks);
-}
-
-function taskToInput(task: SerializedTask, title = task.title): TaskInput {
-  return {
-    title,
-    description: task.description ?? null,
-    status: task.status,
-    dueDate: task.dueDate ? task.dueDate.slice(0, 10) : null,
-    priority: task.priority,
-    recurrence: task.recurrence,
-    subtasks: task.subtasks.map((subtask) => ({
-      id: subtask.id,
-      title: subtask.title,
-      isComplete: subtask.isComplete,
-      priority: subtask.priority,
-    })),
-  };
 }
 
 const priorityBadgeClass: Record<ItemPriority, string> = {
@@ -2171,7 +2158,7 @@ function TaskDetailModal({
 }: {
   task: SerializedTask | null;
   onClose: () => void;
-  onSave: (values: TaskInput, taskId: string) => Promise<void>;
+  onSave: (values: TaskFieldsInput, taskId: string) => Promise<void>;
   onDelete: (taskId: string) => Promise<void>;
   onTaskUpdated: TaskUpdatedHandler;
 }) {
@@ -2240,11 +2227,11 @@ function TaskDetailModal({
     return null;
   }
 
-  const saveField = async (overrides: Partial<TaskInput>) => {
+  const saveField = async (overrides: TaskFieldsInput) => {
     setError(null);
     setSaving(true);
     try {
-      await onSave({ ...taskToInput(task), ...overrides }, task.id);
+      await onSave(overrides, task.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save.");
     } finally {
@@ -2553,7 +2540,12 @@ function TaskDetailModal({
               onChange={(event) => {
                 const next = event.target.value;
                 setDueDate(next);
-                void saveField({ dueDate: next === "" ? null : next });
+                if (next === "" && recurrence !== "NONE") {
+                  setRecurrence("NONE");
+                  void saveField({ dueDate: null, recurrence: "NONE" });
+                } else {
+                  void saveField({ dueDate: next === "" ? null : next });
+                }
               }}
               type="date"
               value={dueDate}
@@ -2569,7 +2561,13 @@ function TaskDetailModal({
               onChange={(event) => {
                 const next = event.target.value as RecurrencePattern;
                 setRecurrence(next);
-                void saveField({ recurrence: next });
+                if (next !== "NONE" && dueDate === "") {
+                  const today = startOfTodayUtc().toISOString().slice(0, 10);
+                  setDueDate(today);
+                  void saveField({ recurrence: next, dueDate: today });
+                } else {
+                  void saveField({ recurrence: next });
+                }
               }}
               value={recurrence}
             >
@@ -2854,6 +2852,11 @@ export function BoardWorkspace({
   const noteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const noteAbortRef = useRef<AbortHandle | null>(null);
   const lastSavedNote = useRef(board.noteContent);
+  const noteDraftRef = useRef(noteDraft);
+  const flushingNoteRef = useRef<string | null>(null);
+  const acknowledgedOrderRef = useRef(
+    new Map(board.tasks.map((task) => [task.id, taskOrderSignature(task)])),
+  );
   const reorderGenerationRef = useRef(0);
   const reorderPersistChainRef = useRef(Promise.resolve());
   const tasksRef = useRef(tasks);
@@ -2861,6 +2864,48 @@ export function BoardWorkspace({
   useLayoutEffect(() => {
     tasksRef.current = tasks;
   }, [tasks]);
+
+  useLayoutEffect(() => {
+    noteDraftRef.current = noteDraft;
+  }, [noteDraft]);
+
+  useEffect(() => {
+    const flushNote = () => {
+      const content = noteDraftRef.current;
+      if (content === lastSavedNote.current || content === flushingNoteRef.current) {
+        return;
+      }
+
+      if (noteTimerRef.current) {
+        clearTimeout(noteTimerRef.current);
+      }
+      noteAbortRef.current?.abort();
+      flushingNoteRef.current = content;
+      // No abort signal: this request must survive the autosave cleanup and navigation.
+      void fetch(`/api/boards/${board.slug}/note`, {
+        body: JSON.stringify({ content }),
+        headers: { "Content-Type": "application/json" },
+        method: "PATCH",
+        keepalive: true,
+      }).then((response) => {
+        if (response.ok) {
+          lastSavedNote.current = content;
+        }
+      }).catch(() => {
+        // Leave the draft dirty so a later pagehide/unmount can retry.
+      }).finally(() => {
+        if (flushingNoteRef.current === content) {
+          flushingNoteRef.current = null;
+        }
+      });
+    };
+
+    window.addEventListener("pagehide", flushNote);
+    return () => {
+      window.removeEventListener("pagehide", flushNote);
+      flushNote();
+    };
+  }, [board.slug]);
 
   const tasksAtDragStartRef = useRef<SerializedTask[] | null>(null);
 
@@ -2996,17 +3041,20 @@ export function BoardWorkspace({
     await previous;
 
     try {
+      const items = nextTasks.filter((task) =>
+        acknowledgedOrderRef.current.get(task.id) !== taskOrderSignature(task),
+      ).map((task) => ({ taskId: task.id, status: task.status, sortOrder: task.sortOrder }));
+      if (items.length === 0) {
+        return;
+      }
+
       const response = await fetch("/api/tasks/reorder", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          items: nextTasks.map((task) => ({
-            taskId: task.id,
-            status: task.status,
-            sortOrder: task.sortOrder,
-          })),
+          items,
         }),
       });
 
@@ -3016,12 +3064,15 @@ export function BoardWorkspace({
           formatApiFailure(response, body?.message, "Unable to persist task order."),
         );
       }
+      for (const item of items) {
+        acknowledgedOrderRef.current.set(item.taskId, taskOrderSignature(item));
+      }
     } finally {
       release();
     }
   }
 
-  async function handleSaveTask(values: TaskInput, taskId?: string) {
+  async function handleSaveTask(values: TaskInput | TaskFieldsInput, taskId?: string) {
     const endpoint = taskId ? `/api/tasks/${taskId}` : `/api/boards/${board.slug}/tasks`;
     const method = taskId ? "PATCH" : "POST";
     const response = await fetch(endpoint, {
@@ -3039,6 +3090,7 @@ export function BoardWorkspace({
       );
     }
 
+    acknowledgedOrderRef.current.set(body.task.id, taskOrderSignature(body.task));
     setTasks((current) => mergeTask(current, body.task!));
     setTaskSaveStatus("saved");
     setTaskSaveMessage(taskId ? "Task updated" : "Task created");
@@ -3064,11 +3116,12 @@ export function BoardWorkspace({
   }
 
   const handleTaskUpdatedFromServer = useCallback((nextTask: SerializedTask) => {
+    acknowledgedOrderRef.current.set(nextTask.id, taskOrderSignature(nextTask));
     setTasks((current) => mergeTask(current, nextTask));
   }, []);
 
   async function handleRenameTask(task: SerializedTask, title: string) {
-    await handleSaveTask(taskToInput(task, title), task.id);
+    await handleSaveTask({ title }, task.id);
   }
 
   async function handleDeleteTask(taskId: string) {

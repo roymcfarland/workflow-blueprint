@@ -7,9 +7,9 @@ import {
   rateLimitKey,
   requireApiUser,
 } from "@/lib/api";
-import { deleteTaskForUser, updateTaskForUser } from "@/lib/data";
+import { deleteTaskForUser, updateTaskFieldsForUser } from "@/lib/data";
 import { prisma } from "@/lib/db";
-import { taskInputSchema } from "@/lib/validators";
+import { taskFieldsSchema } from "@/lib/validators";
 
 export async function PATCH(
   request: Request,
@@ -32,14 +32,14 @@ export async function PATCH(
   }
 
   const { taskId } = await params;
-  const payload = await parseJsonPayload(request, taskInputSchema, "Unable to update task.");
+  const payload = await parseJsonPayload(request, taskFieldsSchema, "Unable to update task.");
 
   if (!payload.ok) {
     return payload.response;
   }
 
   try {
-    const task = await updateTaskForUser(user.data.id, taskId, payload.data);
+    const task = await updateTaskFieldsForUser(user.data.id, taskId, payload.data);
     const board = await prisma.board.findFirst({
       where: {
         tasks: {

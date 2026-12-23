@@ -51,6 +51,7 @@ function summary(): DashboardTaskSummary {
 function dashboard(extra: Partial<DashboardSnapshot> = {}): DashboardSnapshot {
   return { activeTaskCount: 1, activeTokens: [], boardBreakdown: [], boardHealth: [], closedLastSevenDays: 0,
     completionRate: 0, doneCount: 0, inProgressCount: 1, inProgressTasks: [summary()], overdueTasks: [], recentlyCompletedTasks: [],
+    overdueCount: 0, dueTodayCount: 0, dueSoonCount: 0, weekDayCounts: [0, 0, 0, 0, 0, 0, 0],
     staleTasks: [], dueTodayTasks: [], dueSoonTasks: [], totalTaskCount: 1, upcomingTasks: [], ...extra };
 }
 function view(surface: Surface, extra?: Partial<DashboardSnapshot>) {

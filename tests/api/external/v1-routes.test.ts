@@ -272,6 +272,11 @@ describe("external v1 route contracts", () => {
   test("GET /api/external/v1/dashboard matches the dashboard contract", async () => {
     const response = await getDashboard(externalGetRequest("/api/external/v1/dashboard"));
 
+    const body = await response.clone().json();
+    expect(Object.keys(body.data).sort()).toEqual([
+      "activeTaskCount", "boardBreakdown", "closedLastSevenDays", "doneCount",
+      "inProgressCount", "sprintCompletionRate", "totalTaskCount",
+    ]);
     await expectJsonContract(response, externalDashboardResponseSchema);
   });
 

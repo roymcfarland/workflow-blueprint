@@ -61,7 +61,6 @@ import {
   updateChecklistItemForUser,
   updateSubtaskForUser,
   updateTaskFieldsForUser,
-  updateTaskForUser,
   withSerializationRetry,
 } from "@/lib/data";
 import * as db from "@/lib/db";
@@ -854,13 +853,12 @@ describe("src/lib/data.ts", () => {
       title: "Refresh roadmap",
     });
 
-    const updatedTask = await updateTaskForUser(user.id, task.id, {
+    const updatedTask = await updateTaskFieldsForUser(user.id, task.id, {
       description: null,
       dueDate: null,
       priority: "NONE",
       recurrence: "WEEKLY",
       status: "ON_DECK",
-      subtasks: [],
       title: "Refresh roadmap",
     });
 
@@ -871,38 +869,6 @@ describe("src/lib/data.ts", () => {
         where: { id: task.id },
       }),
     ).resolves.toEqual({ recurrence: "WEEKLY" });
-  });
-
-  test("adds a new subtask without an id when updating a task", async () => {
-    const user = await createTestUser();
-    await createTestBoard(user.id);
-    const task = await createTaskForBoard(user.id, starterBoard.slug, {
-      description: null,
-      dueDate: null,
-      priority: "NONE",
-      recurrence: "NONE",
-      status: "ON_DECK",
-      subtasks: [],
-      title: "Add a launch step",
-    });
-
-    const updatedTask = await updateTaskForUser(user.id, task.id, {
-      description: null,
-      dueDate: null,
-      priority: "NONE",
-      recurrence: "NONE",
-      status: "ON_DECK",
-      subtasks: [{ isComplete: false, title: "Confirm the launch owner" }],
-      title: task.title,
-    });
-
-    expect(updatedTask.subtasks).toEqual([
-      expect.objectContaining({
-        isComplete: false,
-        title: "Confirm the launch owner",
-      }),
-    ]);
-    expect(updatedTask.subtasks[0]?.id).toEqual(expect.any(String));
   });
 
   test("preserves a due date when updating another task field", async () => {
@@ -1389,62 +1355,17 @@ describe("src/lib/data.ts", () => {
       title: "Archive project notes",
     });
 
-    const archivedTask = await updateTaskForUser(user.id, task.id, {
+    const archivedTask = await updateTaskFieldsForUser(user.id, task.id, {
       description: null,
       dueDate: null,
       priority: "NONE",
       recurrence: "NONE",
       status: "ARCHIVED",
-      subtasks: [],
       title: "Archive project notes",
     });
 
     expect(archivedTask.archivedAt).not.toBeNull();
     expect(archivedTask.completedAt).toBeNull();
-  });
-
-  test("removes subtasks omitted from a task update", async () => {
-    const user = await createTestUser();
-    await createTestBoard(user.id);
-
-    const task = await createTaskForBoard(user.id, starterBoard.slug, {
-      description: null,
-      dueDate: null,
-      priority: "NONE",
-      recurrence: "NONE",
-      status: "ON_DECK",
-      subtasks: [
-        { isComplete: false, title: "Keep this step" },
-        { isComplete: false, title: "Remove this step" },
-      ],
-      title: "Trim the checklist",
-    });
-    const [keptSubtask, omittedSubtask] = task.subtasks;
-
-    if (!keptSubtask || !omittedSubtask) {
-      throw new Error("Expected two serialized subtasks.");
-    }
-
-    const updatedTask = await updateTaskForUser(user.id, task.id, {
-      description: null,
-      dueDate: null,
-      priority: "NONE",
-      recurrence: "NONE",
-      status: "ON_DECK",
-      subtasks: [
-        {
-          id: keptSubtask.id,
-          isComplete: keptSubtask.isComplete,
-          title: keptSubtask.title,
-        },
-      ],
-      title: "Trim the checklist",
-    });
-
-    expect(updatedTask.subtasks.map((subtask) => subtask.id)).toEqual([keptSubtask.id]);
-    await expect(
-      prisma.subtask.findUnique({ where: { id: omittedSubtask.id } }),
-    ).resolves.toBeNull();
   });
 
   test("rejects creating a board once the user reaches the board cap", async () => {
@@ -3309,7 +3230,7 @@ describe("src/lib/data.ts", () => {
     await expect(prisma.task.count({ where: { boardId: board.id } })).resolves.toBe(1);
   });
 
-  test("updateTaskForUser does not spawn a second row when a recurring task transitions to done", async () => {
+  test("updateTaskFieldsForUser does not spawn a second row when a recurring task transitions to done", async () => {
     const user = await createTestUser();
     const board = await createTestBoard(user.id);
 
@@ -3328,19 +3249,12 @@ describe("src/lib/data.ts", () => {
       title: "Refresh runbook",
     });
 
-    const updatedTask = await updateTaskForUser(user.id, task.id, {
+    const updatedTask = await updateTaskFieldsForUser(user.id, task.id, {
       description: "Updated description",
       dueDate: "2026-06-10",
       priority: "MEDIUM",
       recurrence: "WEEKLY",
       status: "DONE",
-      subtasks: [
-        {
-          id: task.subtasks[0]?.id,
-          isComplete: true,
-          title: "Updated step",
-        },
-      ],
       title: "Updated runbook",
     });
 
@@ -3349,17 +3263,12 @@ describe("src/lib/data.ts", () => {
     await expect(prisma.task.count({ where: { boardId: board.id } })).resolves.toBe(1);
 
     // Re-saving the already-done task again must still not spawn a row.
-    await updateTaskForUser(user.id, task.id, {
+    await updateTaskFieldsForUser(user.id, task.id, {
       description: updatedTask.description,
       dueDate: updatedTask.dueDate?.slice(0, 10) ?? null,
       priority: updatedTask.priority,
       recurrence: updatedTask.recurrence,
       status: "DONE",
-      subtasks: updatedTask.subtasks.map((subtask) => ({
-        id: subtask.id,
-        isComplete: subtask.isComplete,
-        title: subtask.title,
-      })),
       title: updatedTask.title,
     });
 
@@ -3984,5 +3893,114 @@ describe("subtask completion ordering", () => {
       expect(rows.map((row) => row.isComplete)).toEqual([...rows.map((row) => row.isComplete)].sort());
       expect(rows.filter((row) => ids.slice(0, 2).includes(row.id)).map((row) => row.isComplete)).toEqual([isComplete, isComplete]);
     }
+  });
+});
+
+describe("data safety", () => {
+  beforeEach(resetDatabase);
+
+  async function fixture() {
+    const user = await createTestUser();
+    const board = await createTestBoard(user.id);
+    const task = await createTaskForBoard(user.id, board.slug, {
+      title: "Snapshot title", description: "Keep description", status: "ON_DECK",
+      dueDate: "2026-05-05", priority: "HIGH", recurrence: "WEEKLY", subtasks: [],
+    });
+    return { user, board, task };
+  }
+
+  test("a field update preserves a subtask created after the caller snapshot and reads only inside its transaction", async () => {
+    const { user, task } = await fixture();
+    const lateSubtaskId = randomUUID();
+    const transaction = prisma.$transaction.bind(prisma);
+    // Insert at the transaction boundary, after the old helper's unsafe pre-read.
+    const transactionSpy = vi.fn(async (...args: Parameters<typeof prisma.$transaction>) => {
+      await prisma.subtask.create({ data: {
+        id: lateSubtaskId, taskId: task.id, title: "Added in another tab", sortOrder: 0,
+      } });
+      return transaction(...args);
+    });
+    const interceptedClient = new Proxy(prisma, {
+      get(target, property) {
+        return property === "$transaction" ? transactionSpy : Reflect.get(target, property);
+      },
+    });
+    const clientSpy = vi.spyOn(db, "prisma", "get").mockReturnValue(interceptedClient);
+    const outsideRead = vi.spyOn(prisma.task, "findFirst");
+    try {
+      const updated = await updateTaskFieldsForUser(user.id, task.id, { dueDate: "2026-05-06" });
+      expect(updated.subtasks).toEqual([expect.objectContaining({ id: lateSubtaskId, title: "Added in another tab" })]);
+      await expect(prisma.subtask.findUnique({ where: { id: lateSubtaskId } })).resolves.toMatchObject({
+        id: lateSubtaskId, title: "Added in another tab", isComplete: false, sortOrder: 0,
+      });
+      expect(outsideRead).not.toHaveBeenCalled();
+      expect(transactionSpy).toHaveBeenCalledWith(expect.any(Function), {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      });
+    } finally {
+      outsideRead.mockRestore();
+      clientSpy.mockRestore();
+    }
+  });
+
+  test("a title-only update preserves status, sort order and all dates, even legacy status dates", async () => {
+    const { user, task } = await fixture();
+    const before = await prisma.task.update({ where: { id: task.id }, data: {
+      sortOrder: 17, completedAt: new Date("2026-01-01"), archivedAt: new Date("2026-01-02"),
+    } });
+    await updateTaskFieldsForUser(user.id, task.id, { title: "Renamed" });
+    const after = await prisma.task.findUniqueOrThrow({ where: { id: task.id } });
+    expect(after).toMatchObject({
+      title: "Renamed", status: before.status, sortOrder: before.sortOrder,
+      dueDate: before.dueDate, completedAt: before.completedAt, archivedAt: before.archivedAt,
+      description: before.description, priority: before.priority, recurrence: before.recurrence,
+    });
+  });
+
+  test("an unchanged explicit status preserves sort order and dates", async () => {
+    const { user, task } = await fixture();
+    const completedAt = new Date("2026-01-01");
+    await prisma.task.update({ where: { id: task.id }, data: { sortOrder: 17, completedAt } });
+    const updated = await updateTaskFieldsForUser(user.id, task.id, { status: "ON_DECK" });
+    expect(updated).toMatchObject({ sortOrder: 17, completedAt: completedAt.toISOString() });
+  });
+
+  test("a status change appends to the destination and sets status dates", async () => {
+    const { user, board, task } = await fixture();
+    await prisma.task.create({ data: {
+      id: randomUUID(), boardId: board.id, title: "Already done", status: "DONE", sortOrder: 9,
+    } });
+    const updated = await updateTaskFieldsForUser(user.id, task.id, { status: "DONE" });
+    expect(updated).toMatchObject({ status: "DONE", sortOrder: 10, archivedAt: null });
+    expect(updated.completedAt).not.toBeNull();
+    const reopened = await updateTaskFieldsForUser(user.id, task.id, { status: "IN_PROGRESS" });
+    expect(reopened).toMatchObject({ status: "IN_PROGRESS", sortOrder: 0, completedAt: null, archivedAt: null });
+  });
+
+  test("dashboard lists stay capped while counts include every visible open task in UTC days", async () => {
+    const user = await createTestUser();
+    const board = await createTestBoard(user.id);
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+    const day = (offset: number) => new Date(today.getTime() + offset * 86_400_000);
+    const rows = [-1, 0, 1, 6, 7].flatMap((offset) => Array.from({ length: 8 }, (_, index) => ({
+      id: randomUUID(), boardId: board.id, title: `Day ${offset} task ${index}`,
+      status: PrismaTaskStatus.ON_DECK, dueDate: day(offset), sortOrder: index,
+    })));
+    await prisma.task.createMany({ data: [
+      ...rows,
+      { ...rows[0], id: randomUUID(), status: PrismaTaskStatus.DONE },
+      { ...rows[0], id: randomUUID(), status: PrismaTaskStatus.ARCHIVED },
+      { ...rows[0], id: randomUUID(), visibleAt: day(1) },
+      { ...rows[0], id: randomUUID(), dueDate: null },
+    ] });
+    const snapshot = await getDashboardSnapshot(user.id);
+    expect(snapshot.overdueTasks).toHaveLength(6);
+    expect(snapshot.dueTodayTasks).toHaveLength(6);
+    expect(snapshot.dueSoonTasks).toHaveLength(6);
+    expect(snapshot.upcomingTasks).toHaveLength(6);
+    expect(snapshot).toMatchObject({ overdueCount: 8, dueTodayCount: 8, dueSoonCount: 8 });
+    expect(snapshot.weekDayCounts).toEqual([8, 8, 0, 0, 0, 0, 8]);
+    expect(snapshot.weekDayCounts.reduce((sum, count) => sum + count, 0)).toBe(24);
   });
 });

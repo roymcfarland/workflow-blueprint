@@ -333,6 +333,7 @@ Builder agents must respect the sequencing of any PRs listed under "Active phase
 | **#309** | Slide delayed subtask completion moves | `#309` | Board card/list panels and dashboard In Progress subtasks slide into their delayed server order with a shared 350 ms Web Animations FLIP hook. Reduced motion and missing Web Animations support reorder instantly; drag start and unmount cancel active animations. |
 | **#310** | Docs: backfill the #306 ledger row | `#310` | #306 (Dependabot) shipped without its Shipped row; this documentation-only PR adds it. |
 | **#311** | Restore utility typography and tighten subtask rows | `#311` | Moves the form-control font reset into the base layer, preserves 16px controls on coarse pointers, and unifies small type tokens and compact subtask rows on boards and the dashboard. Adds CSS regression guards with negative controls. |
+| **#312** | Data safety: partial task saves, notes flush, true dashboard counts, bounded reorder | `#312` | Saves only changed task fields in a retried Serializable transaction, preserves subtasks, flushes pending notes on navigation, counts all due tasks before capping display lists, sends only changed task order entries, and pairs repeat with a due date in the dialog. REST dashboard unchanged; MCP gains additive count fields. |
 
 ### Active phase
 

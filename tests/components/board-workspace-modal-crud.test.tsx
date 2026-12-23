@@ -346,8 +346,59 @@ describe("TaskDetailModal remaining CRUD", () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("/api/tasks/task-active");
     expect(init.method).toBe("PATCH");
-    expect(requestJsonBody(init)?.title).toBe("Entered modal title");
+    expect(requestJsonBody(init)).toEqual({ title: "Entered modal title" });
     expect(document.activeElement).not.toBe(titleInput);
+  });
+
+  test.each([
+    { label: "Task priority", value: "HIGH", fields: { priority: "HIGH" } },
+    { label: "Due date", value: "2026-08-21", fields: { dueDate: "2026-08-21" } },
+    { label: "Task recurrence", value: "NONE", fields: { recurrence: "NONE" } },
+  ])("the dialog sends only changed keys for $label", async ({ label, value, fields }) => {
+    const initialTask = task({ recurrence: "WEEKLY", dueDate: "2026-08-20T00:00:00.000Z" });
+    fetchMock.mockResolvedValueOnce(apiResponse({ ok: true, task: initialTask }));
+    render(<BoardWorkspace board={boardSnapshot(initialTask)} />);
+    openTaskDetails();
+    await waitFor(() => expect((screen.getByLabelText("Due date") as HTMLInputElement).value).toBe("2026-08-20"));
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    expect(requestJsonBody(fetchMock.mock.calls[0][1])).toEqual(fields);
+  });
+
+  test("choosing repeat on an undated task sends today's date in the same patch", async () => {
+    const now = new Date();
+    const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())).toISOString().slice(0, 10);
+    fetchMock.mockResolvedValueOnce(apiResponse({ ok: true, task: task({ recurrence: "DAILY", dueDate: `${today}T00:00:00.000Z` }) }));
+    render(<BoardWorkspace board={boardSnapshot(task())} />);
+    openTaskDetails();
+    await waitFor(() => expect((screen.getByLabelText("Task title") as HTMLInputElement).value).toBe("Visible task"));
+    fireEvent.change(screen.getByLabelText("Task recurrence"), { target: { value: "DAILY" } });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    expect(requestJsonBody(fetchMock.mock.calls[0][1])).toEqual({ recurrence: "DAILY", dueDate: today });
+    expect((screen.getByLabelText("Due date") as HTMLInputElement).value).toBe(today);
+  });
+
+  test("changing repeat with a date keeps that date out of the patch", async () => {
+    const initialTask = task({ dueDate: "2026-08-20T00:00:00.000Z" });
+    fetchMock.mockResolvedValueOnce(apiResponse({ ok: true, task: initialTask }));
+    render(<BoardWorkspace board={boardSnapshot(initialTask)} />);
+    openTaskDetails();
+    await waitFor(() => expect((screen.getByLabelText("Task title") as HTMLInputElement).value).toBe("Visible task"));
+    fireEvent.change(screen.getByLabelText("Task recurrence"), { target: { value: "DAILY" } });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    expect(requestJsonBody(fetchMock.mock.calls[0][1])).toEqual({ recurrence: "DAILY" });
+  });
+
+  test("clearing a recurring task's date also clears repeat in the same patch", async () => {
+    const initialTask = task({ recurrence: "WEEKLY", dueDate: "2026-08-20T00:00:00.000Z" });
+    fetchMock.mockResolvedValueOnce(apiResponse({ ok: true, task: task() }));
+    render(<BoardWorkspace board={boardSnapshot(initialTask)} />);
+    openTaskDetails();
+    await waitFor(() => expect((screen.getByLabelText("Task title") as HTMLInputElement).value).toBe("Visible task"));
+    fireEvent.change(screen.getByLabelText("Due date"), { target: { value: "" } });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    expect(requestJsonBody(fetchMock.mock.calls[0][1])).toEqual({ dueDate: null, recurrence: "NONE" });
+    expect((screen.getByLabelText("Task recurrence") as HTMLSelectElement).value).toBe("NONE");
   });
 
   test("clears an existing due date with a null patch", async () => {
@@ -1268,7 +1319,7 @@ describe("EditableTaskTitle inline rename", () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(requestJsonBody(init)?.dueDate).toBe("2026-08-20");
+    expect(requestJsonBody(init)).toEqual({ title: "Dated task renamed" });
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Rename Dated task renamed" })).toBeDefined(),
     );
