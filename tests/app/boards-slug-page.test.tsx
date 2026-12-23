@@ -109,3 +109,9 @@ describe("BoardPage", () => {
     expect(getBoardSnapshot).toHaveBeenCalledWith("authenticated-user", "product-roadmap");
   });
 });
+
+test("passes task deep link through to the workspace", async () => {
+  vi.mocked(getBoardSnapshot).mockResolvedValueOnce(board());
+  render(await BoardPage({ params: Promise.resolve({ slug: "launch-plan" }), searchParams: Promise.resolve({ task: "task-123" }) }));
+  expect(boardWorkspaceMock).toHaveBeenCalledWith(expect.objectContaining({ initialTaskId: "task-123" }));
+});

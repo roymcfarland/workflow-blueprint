@@ -52,6 +52,8 @@ import {
   type RefObject,
 } from "react";
 
+import { useRouter } from "next/navigation";
+
 import { BoardTitleActions } from "@/components/board-title-actions";
 import { BlueprintDialog } from "@/components/blueprint/dialog";
 import { useEditReturnFocus, useEscapeLayer } from "@/components/blueprint/interaction";
@@ -1449,6 +1451,7 @@ function TaskPreview({
   subtasksMenuOpen,
   onRename,
   onOpenDetail,
+  onComplete,
   onToggleSubtasksMenu,
   presentation,
   expandedContent,
@@ -1457,6 +1460,7 @@ function TaskPreview({
   task: SerializedTask;
   subtasksMenuOpen?: boolean;
   onRename?: (task: SerializedTask, title: string) => Promise<void>;
+  onComplete?: (task: SerializedTask) => void;
   onOpenDetail?: (task: SerializedTask) => void;
   onToggleSubtasksMenu?: (taskId: string) => void;
   /** When true, a non-interactive grip is shown for drag overlay visuals only. */
@@ -1488,6 +1492,15 @@ function TaskPreview({
             )}
           </div>
           <div className="flex shrink-0 items-center gap-1">
+            {onComplete && task.status !== "DONE" && task.status !== "ARCHIVED" ? (
+              <button
+                aria-label={`Mark ${task.title} done`}
+                className="blueprint-action flex h-7 w-7 shrink-0 items-center justify-center rounded-md p-1"
+                onClick={(event) => { event.stopPropagation(); onComplete(task); }}
+                onMouseDown={(event) => event.stopPropagation()}
+                type="button"
+              ><CircleCheck className="h-4 w-4" /></button>
+            ) : null}
             {onOpenDetail && !presentation ? (
               <button
                 aria-label="Edit task details"
@@ -1561,6 +1574,7 @@ function TaskPreview({
 
 function SortableTaskCard({
   onOpenDetail,
+  onComplete,
   onRename,
   onTaskUpdated,
   onToggleSubtasksPanel,
@@ -1568,6 +1582,7 @@ function SortableTaskCard({
   subtasksPanelTaskId,
   task,
 }: {
+  onComplete: (task: SerializedTask) => void;
   onOpenDetail: (task: SerializedTask) => void;
   onRename: (task: SerializedTask, title: string) => Promise<void>;
   onTaskUpdated: TaskUpdatedHandler;
@@ -1592,6 +1607,7 @@ function SortableTaskCard({
 
   return (
     <div
+      data-task-id={task.id}
       ref={setNodeRef}
       className="relative isolate touch-manipulation select-none"
       style={{
@@ -1641,6 +1657,7 @@ function SortableTaskCard({
               />
             ) : null
           }
+          onComplete={onComplete}
           onOpenDetail={onOpenDetail}
           onRename={onRename}
           onToggleSubtasksMenu={onToggleSubtasksPanel}
@@ -1654,6 +1671,7 @@ function SortableTaskCard({
 
 function SortableListTaskRow({
   onOpenDetail,
+  onComplete,
   onRename,
   onTaskUpdated,
   onToggleSubtasksPanel,
@@ -1661,6 +1679,7 @@ function SortableListTaskRow({
   subtasksPanelTaskId,
   task,
 }: {
+  onComplete: (task: SerializedTask) => void;
   onOpenDetail: (task: SerializedTask) => void;
   onRename: (task: SerializedTask, title: string) => Promise<void>;
   onTaskUpdated: TaskUpdatedHandler;
@@ -1683,6 +1702,7 @@ function SortableListTaskRow({
 
   return (
     <div
+      data-task-id={task.id}
       ref={setNodeRef}
       className="relative isolate touch-manipulation select-none"
       style={{
@@ -1720,6 +1740,15 @@ function SortableListTaskRow({
             <TaskMeta task={task} />
           </div>
           <div className="flex shrink-0 items-center gap-1">
+            {task.status !== "DONE" && task.status !== "ARCHIVED" ? (
+              <button
+                aria-label={`Mark ${task.title} done`}
+                className="blueprint-action flex h-7 w-7 shrink-0 items-center justify-center rounded-md p-1"
+                onClick={(event) => { event.stopPropagation(); onComplete(task); }}
+                onMouseDown={(event) => event.stopPropagation()}
+                type="button"
+              ><CircleCheck className="h-4 w-4" /></button>
+            ) : null}
             <button
               aria-label="Edit task details"
               className="blueprint-action rounded-md p-1"
@@ -2022,6 +2051,7 @@ function QuickAddTaskInput({
 function ListViewStatusBody({
   onCreateTask,
   onOpenDetail,
+  onComplete,
   onQuickAddOpenChange,
   onRenameTask,
   onTaskUpdated,
@@ -2033,6 +2063,7 @@ function ListViewStatusBody({
   tasks,
 }: {
   onCreateTask: (title: string, status: TaskStatus) => Promise<void>;
+  onComplete: (task: SerializedTask) => void;
   onOpenDetail: (task: SerializedTask) => void;
   onQuickAddOpenChange: (open: boolean) => void;
   onRenameTask: (task: SerializedTask, title: string) => Promise<void>;
@@ -2061,6 +2092,7 @@ function ListViewStatusBody({
         {tasks.map((task) => (
           <SortableListTaskRow
             key={task.id}
+            onComplete={onComplete}
             onOpenDetail={onOpenDetail}
             onRename={onRenameTask}
             onTaskUpdated={onTaskUpdated}
@@ -2089,6 +2121,7 @@ function ListViewStatusBody({
 function BoardColumn({
   onCreateTask,
   onOpenDetail,
+  onComplete,
   onQuickAddOpenChange,
   onRenameTask,
   onToggleSubtasksPanel,
@@ -2100,6 +2133,7 @@ function BoardColumn({
   tasks,
 }: {
   onCreateTask: (title: string, status: TaskStatus) => Promise<void>;
+  onComplete: (task: SerializedTask) => void;
   onOpenDetail: (task: SerializedTask) => void;
   onQuickAddOpenChange: (open: boolean) => void;
   onRenameTask: (task: SerializedTask, title: string) => Promise<void>;
@@ -2141,6 +2175,7 @@ function BoardColumn({
           {tasks.map((task) => (
             <SortableTaskCard
               key={task.id}
+              onComplete={onComplete}
               onOpenDetail={onOpenDetail}
               onRename={onRenameTask}
               onTaskUpdated={onTaskUpdated}
@@ -2514,6 +2549,19 @@ function TaskDetailModal({
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="space-y-1 text-xs font-semibold text-text-muted">
+            <span>Status</span>
+            <select
+              aria-label="Task status"
+              className="blueprint-control h-9 w-full rounded-md px-2 text-sm outline-none transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
+              disabled={saving}
+              onChange={(event) => { void saveField({ status: event.target.value as TaskStatus }); }}
+              value={task.status}
+            >
+              {boardStatuses.map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}
+            </select>
+          </label>
+
+          <label className="space-y-1 text-xs font-semibold text-text-muted">
             <span>Priority</span>
             <select
               aria-label="Task priority"
@@ -2829,11 +2877,15 @@ function TaskDetailModal({
 
 export function BoardWorkspace({
   autoOpenNewTask = false,
+  initialTaskId,
   board,
 }: {
   autoOpenNewTask?: boolean;
+  initialTaskId?: string;
   board: BoardSnapshot;
 }) {
+  const router = useRouter();
+  const { showToast } = useToast();
   const [tasks, setTasks] = useState(board.tasks);
   const [viewMode, setViewMode] = useState<ViewMode>(VIEW_MODE_DEFAULT);
   const [archiveMode, setArchiveMode] = useState<ArchiveMode>(ARCHIVE_MODE_DEFAULT);
@@ -2866,6 +2918,22 @@ export function BoardWorkspace({
   useLayoutEffect(() => {
     tasksRef.current = tasks;
   }, [tasks]);
+
+  useEffect(() => {
+    if (autoOpenNewTask) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("new");
+      router.replace(`${url.pathname}${url.search}${url.hash}`, { scroll: false });
+    }
+  }, [autoOpenNewTask, router]);
+
+  useEffect(() => {
+    if (initialTaskId && detailTaskId === initialTaskId) {
+      const card = Array.from(document.querySelectorAll<HTMLElement>("[data-task-id]"))
+        .find((element) => element.dataset.taskId === initialTaskId);
+      card?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    }
+  }, [initialTaskId, detailTaskId, archiveMode, viewMode]);
 
   useLayoutEffect(() => {
     noteDraftRef.current = noteDraft;
@@ -2936,7 +3004,9 @@ export function BoardWorkspace({
         return;
       }
 
-      setArchiveMode(readArchiveMode(board.slug) ?? ARCHIVE_MODE_DEFAULT);
+      if (initialTaskId) setDetailTaskId(board.tasks.find((task) => task.id === initialTaskId)?.id ?? null);
+      setArchiveMode(board.tasks.some((task) => task.id === initialTaskId && task.status === "ARCHIVED")
+        ? "on" : readArchiveMode(board.slug) ?? ARCHIVE_MODE_DEFAULT);
       setViewMode(readViewMode(board.slug) ?? VIEW_MODE_DEFAULT);
       setNotesOpen(readNotesOpen(board.slug) ?? NOTES_OPEN_DEFAULT);
     });
@@ -2944,7 +3014,7 @@ export function BoardWorkspace({
     return () => {
       mounted = false;
     };
-  }, [board.slug]);
+  }, [board.slug, board.tasks, initialTaskId]);
 
   useEscapeLayer(Boolean(subtasksPanelTaskId), 1, () => setSubtasksPanelTaskId(null));
 
@@ -3060,7 +3130,44 @@ export function BoardWorkspace({
     }
   }
 
-  async function handleSaveTask(values: TaskInput | TaskFieldsInput, taskId?: string) {
+  function showStatusToast(task: SerializedTask, previousStatus: TaskStatus) {
+    const message = task.status === "DONE" ? "Marked done"
+      : task.status === "ARCHIVED" ? "Archived" : `Moved to ${statusLabels[task.status]}`;
+    showToast(message, "success", {
+      label: "Undo",
+      onAction: () => {
+        void handleSaveTask({ status: previousStatus }, task.id, false).catch((error: unknown) => {
+          showToast(error instanceof Error ? error.message : "Unable to undo status change.", "error");
+        });
+      },
+    });
+  }
+
+  async function handleComplete(task: SerializedTask) {
+    setTasks((current) => mergeTask(current, {
+      ...task,
+      status: "DONE",
+      sortOrder: current.filter((item) => item.status === "DONE").length,
+    }));
+    try {
+      const response = await fetch(`/api/tasks/${task.id}/done`, { method: "POST" });
+      const body = await response.json() as { task?: Partial<SerializedTask>; message?: string };
+      if (!response.ok || !body.task) {
+        throw new Error(formatApiFailure(response, body.message, "Unable to mark the task done."));
+      }
+      // The done response contains task fields without the board's nested details.
+      const completedTask = { ...task, ...body.task };
+      handleTaskUpdatedFromServer(completedTask);
+      showStatusToast(completedTask, task.status);
+    } catch (error) {
+      setTasks((current) => mergeTask(current, task));
+      setTaskSaveStatus("error");
+      setTaskSaveMessage(error instanceof Error ? error.message : "Unable to mark the task done.");
+    }
+  }
+
+  async function handleSaveTask(values: TaskInput | TaskFieldsInput, taskId?: string, notifyStatus = true) {
+    const previousStatus = tasksRef.current.find((task) => task.id === taskId)?.status;
     const endpoint = taskId ? `/api/tasks/${taskId}` : `/api/boards/${board.slug}/tasks`;
     const method = taskId ? "PATCH" : "POST";
     const response = await fetch(endpoint, {
@@ -3080,6 +3187,9 @@ export function BoardWorkspace({
 
     acknowledgedOrderRef.current.set(body.task.id, taskOrderSignature(body.task));
     setTasks((current) => mergeTask(current, body.task!));
+    if (notifyStatus && values.status && previousStatus && previousStatus !== body.task.status) {
+      showStatusToast(body.task, previousStatus);
+    }
     setTaskSaveStatus("saved");
     setTaskSaveMessage(taskId ? "Task updated" : "Task created");
     setTimeout(() => {
@@ -3262,6 +3372,7 @@ export function BoardWorkspace({
             <div className={cn(kanbanLaneItemClassName, "lg:h-full")} key={status}>
               <BoardColumn
                 onCreateTask={handleQuickCreateTask}
+                onComplete={handleComplete}
                 onOpenDetail={(task) => setDetailTaskId(task.id)}
                 onQuickAddOpenChange={(open) => setActiveQuickAddStatus(open ? status : null)}
                 onRenameTask={handleRenameTask}
@@ -3292,6 +3403,7 @@ export function BoardWorkspace({
               </div>
               <ListViewStatusBody
                 onCreateTask={handleQuickCreateTask}
+                onComplete={handleComplete}
                 onOpenDetail={(task) => setDetailTaskId(task.id)}
                 onQuickAddOpenChange={(open) => setActiveQuickAddStatus(open ? status : null)}
                 onRenameTask={handleRenameTask}
@@ -3404,7 +3516,14 @@ export function BoardWorkspace({
       </div>
 
       <TaskDetailModal
-        onClose={() => setDetailTaskId(null)}
+        onClose={() => {
+          setDetailTaskId(null);
+          const url = new URL(window.location.href);
+          if (url.searchParams.has("task")) {
+            url.searchParams.delete("task");
+            router.replace(`${url.pathname}${url.search}${url.hash}`, { scroll: false });
+          }
+        }}
         onDelete={handleDeleteTask}
         onSave={handleSaveTask}
         onTaskUpdated={handleTaskUpdatedFromServer}

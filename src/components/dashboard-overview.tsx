@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type Dispatch, type SetStateAction, type KeyboardEvent, type ReactNode } from "react";
 import {
   closestCenter,
   DndContext,
@@ -35,6 +35,8 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
+
+import { useToast } from "@/components/providers/toast-provider";
 
 import { BoardIcon } from "@/components/board-icon";
 import { apiTokenScopeLabels, scopeClassName } from "@/components/admin/api-tokens-admin";
@@ -292,6 +294,48 @@ function SnapshotPanel({
   );
 }
 
+const DoneUndoContext = createContext<Dispatch<SetStateAction<DashboardTaskSummary[]>> | null>(null);
+
+function useDoneUndo() {
+  const router = useRouter();
+  const { showToast } = useToast();
+  const setRestoredStaleTasks = useContext(DoneUndoContext)!;
+  return (task: DashboardTaskSummary, restore: () => void, restoreStale = false) => {
+    setRestoredStaleTasks((current) => current.filter((item) => item.id !== task.id));
+    showToast("Marked done", "success", {
+      label: "Undo",
+      onAction: () => {
+        void (async () => {
+          try {
+            const response = await fetch(`/api/tasks/${task.id}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ status: task.status }),
+            });
+            if (!response.ok) throw new Error("Unable to undo status change.");
+            restore();
+            if (restoreStale) {
+              // PATCH touches updatedAt: retain this undone row for the current visit
+              // even though the refreshed server list no longer considers it stale.
+              setRestoredStaleTasks((current) => [...current, task]);
+            }
+            router.refresh();
+          } catch {
+            showToast("Unable to undo status change.", "error");
+          }
+        })();
+      },
+    });
+  };
+}
+
+function restoreTask(items: DashboardTaskSummary[], previous: DashboardTaskSummary[], taskId: string) {
+  const task = previous.find((item) => item.id === taskId)!;
+  const next = items.filter((item) => item.id !== taskId);
+  next.splice(Math.min(previous.indexOf(task), next.length), 0, task);
+  return next;
+}
+
 function InProgressPanel({
   tasks,
   dragHandle,
@@ -300,6 +344,7 @@ function InProgressPanel({
   dragHandle?: ReactNode;
 }) {
   const router = useRouter();
+  const showDoneUndo = useDoneUndo();
   const [items, setItems] = useState(tasks);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -377,6 +422,9 @@ function InProgressPanel({
         throw new Error("Unable to mark the task done.");
       }
 
+      showDoneUndo(previous.find((task) => task.id === taskId)!, () => {
+        setItems((current) => restoreTask(current, previous, taskId));
+      });
       router.refresh();
     } catch (err) {
       setItems(previous);
@@ -673,7 +721,7 @@ function SortableInProgressRow({
           <div className="min-w-0">
             <Link
               className="block truncate text-sm font-semibold text-text-primary transition hover:text-brand focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
-              href={`/boards/${task.boardSlug}`}
+              href={`/boards/${task.boardSlug}?task=${task.id}`}
             >
               {task.title}
             </Link>
@@ -904,7 +952,7 @@ function DueTaskRow({
       <div className="min-w-0 flex-1">
         <Link
           className="block truncate text-sm font-semibold text-text-primary transition hover:text-brand focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
-          href={`/boards/${task.boardSlug}`}
+          href={`/boards/${task.boardSlug}?task=${task.id}`}
         >
           {task.title}
         </Link>
@@ -949,7 +997,7 @@ function RecentlyCompletedRow({ task }: { task: DashboardTaskSummary }) {
       <div className="min-w-0 flex-1">
         <Link
           className="block truncate text-sm font-semibold text-text-primary transition hover:text-brand focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
-          href={`/boards/${task.boardSlug}`}
+          href={`/boards/${task.boardSlug}?task=${task.id}`}
         >
           {task.title}
         </Link>
@@ -1132,7 +1180,7 @@ function StaleTaskRow({
       <div className="min-w-0 flex-1">
         <Link
           className="block truncate text-sm font-semibold text-text-primary transition hover:text-brand focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
-          href={`/boards/${task.boardSlug}`}
+          href={`/boards/${task.boardSlug}?task=${task.id}`}
         >
           {task.title}
         </Link>
@@ -1162,6 +1210,7 @@ function NeedsAttentionPanel({
   tasks: DashboardTaskSummary[];
 }) {
   const router = useRouter();
+  const showDoneUndo = useDoneUndo();
   const [items, setItems] = useState(tasks);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1182,6 +1231,9 @@ function NeedsAttentionPanel({
         throw new Error("Unable to mark the task done.");
       }
 
+      showDoneUndo(previous.find((task) => task.id === taskId)!, () => {
+        setItems((current) => restoreTask(current, previous, taskId));
+      }, true);
       router.refresh();
     } catch (err) {
       setItems(previous);
@@ -1239,6 +1291,7 @@ function OverdueDueSoonPanel({
   dueSoonCount: number;
 }) {
   const router = useRouter();
+  const showDoneUndo = useDoneUndo();
   const [overdueItems, setOverdueItems] = useState(overdueTasks);
   const [dueTodayItems, setDueTodayItems] = useState(dueTodayTasks);
   const [dueSoonItems, setDueSoonItems] = useState(dueSoonTasks);
@@ -1269,6 +1322,11 @@ function OverdueDueSoonPanel({
         throw new Error("Unable to mark the task done.");
       }
 
+      showDoneUndo([...previousOverdue, ...previousDueToday, ...previousDueSoon].find((task) => task.id === taskId)!, () => {
+        if (previousOverdue.some((task) => task.id === taskId)) setOverdueItems((current) => restoreTask(current, previousOverdue, taskId));
+        if (previousDueToday.some((task) => task.id === taskId)) setDueTodayItems((current) => restoreTask(current, previousDueToday, taskId));
+        if (previousDueSoon.some((task) => task.id === taskId)) setDueSoonItems((current) => restoreTask(current, previousDueSoon, taskId));
+      });
       router.refresh();
     } catch (err) {
       setOverdueItems(previousOverdue);
@@ -1501,7 +1559,11 @@ function DashboardSections({ data, isAdmin }: { data: DashboardSnapshot; isAdmin
     ...data.dueTodayTasks,
     ...data.dueSoonTasks,
   ]);
-  const staleTasksPanelKey = getTaskListKey(data.staleTasks);
+  const [restoredStaleTasks, setRestoredStaleTasks] = useState<DashboardTaskSummary[]>([]);
+  const staleTasks = Array.from(new Map(
+    [...restoredStaleTasks, ...data.staleTasks].map((task) => [task.id, task]),
+  ).values());
+  const staleTasksPanelKey = getTaskListKey(staleTasks);
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 6 } }),
@@ -1535,7 +1597,7 @@ function DashboardSections({ data, isAdmin }: { data: DashboardSnapshot; isAdmin
     writeDashboardSectionOrder(next);
   }
 
-  return (
+  const sections = (
     <DndContext
       collisionDetection={closestCenter}
       id="dashboard-sections"
@@ -1608,7 +1670,7 @@ function DashboardSections({ data, isAdmin }: { data: DashboardSnapshot; isAdmin
                     <NeedsAttentionPanel
                       dragHandle={handle}
                       key={staleTasksPanelKey}
-                      tasks={data.staleTasks}
+                      tasks={staleTasks}
                     />
                   )}
                 </SortableSection>
@@ -1656,6 +1718,8 @@ function DashboardSections({ data, isAdmin }: { data: DashboardSnapshot; isAdmin
       </SortableContext>
     </DndContext>
   );
+
+  return <DoneUndoContext.Provider value={setRestoredStaleTasks}>{sections}</DoneUndoContext.Provider>;
 }
 
 export function DashboardOverview({

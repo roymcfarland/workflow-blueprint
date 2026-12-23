@@ -3,18 +3,23 @@
 import { Check, TriangleAlert, X } from "lucide-react";
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 
+import { createPortal } from "react-dom";
+
 import { cn } from "@/lib/utils";
 
 export type ToastVariant = "success" | "error";
+
+export type ToastAction = { label: string; onAction: () => void };
 
 type Toast = {
   id: number;
   message: string;
   variant: ToastVariant;
+  action?: ToastAction;
 };
 
 type ToastContextValue = {
-  showToast: (message: string, variant?: ToastVariant) => void;
+  showToast: (message: string, variant?: ToastVariant, action?: ToastAction) => void;
 };
 
 const ToastContext = createContext<ToastContextValue | null>(null);
@@ -29,10 +34,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const showToast = useCallback(
-    (message: string, variant: ToastVariant = "success") => {
+    (message: string, variant: ToastVariant = "success", action?: ToastAction) => {
       const id = nextId.current++;
-      setToasts((current) => [...current, { id, message, variant }]);
-      setTimeout(() => dismissToast(id), TOAST_DURATION_MS);
+      setToasts((current) => [...current, { id, message, variant, action }]);
+      setTimeout(() => dismissToast(id), action ? 8000 : TOAST_DURATION_MS);
     },
     [dismissToast],
   );
@@ -42,10 +47,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div
-        aria-live="polite"
-        className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-4"
-        role="status"
+      {toasts.length > 0 ? createPortal(<div
+        data-toast-region
+        style={{ position: "fixed", zIndex: 70 }}
+        className="pointer-events-none fixed inset-x-0 bottom-4 z-[70] flex flex-col items-center gap-2 px-4"
       >
         {toasts.map((toast) => (
           <div
@@ -55,12 +60,21 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               toast.variant === "error" && "text-danger",
             )}
             key={toast.id}
+            role={toast.variant === "error" ? "alert" : "status"}
+            aria-live={toast.variant === "error" ? "assertive" : "polite"}
           >
             {toast.variant === "success" ? <Check className="h-4 w-4 shrink-0" /> : null}
             {toast.variant === "error" ? (
               <TriangleAlert className="h-4 w-4 shrink-0" />
             ) : null}
             <span>{toast.message}</span>
+            {toast.action ? (
+              <button
+                className="shrink-0 rounded px-2 py-1 underline focus-visible:outline-2 focus-visible:outline-brand"
+                onClick={() => { dismissToast(toast.id); toast.action!.onAction(); }}
+                type="button"
+              >{toast.action.label}</button>
+            ) : null}
             <button
               aria-label="Dismiss notification"
               className="ml-1 shrink-0 text-text-muted transition hover:text-text-primary"
@@ -71,7 +85,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             </button>
           </div>
         ))}
-      </div>
+      </div>, document.body) : null}
     </ToastContext.Provider>
   );
 }
