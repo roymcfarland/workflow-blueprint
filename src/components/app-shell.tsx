@@ -33,10 +33,11 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
-import { useEffect, useState, useTransition, type CSSProperties } from "react";
+import { useEffect, useRef, useState, useTransition, type CSSProperties } from "react";
 
 import { BoardIcon } from "@/components/board-icon";
 import { BoardManagement } from "@/components/board-management";
+import { useMenu, useMobileDrawer } from "@/components/blueprint/interaction";
 import { BlueprintButton } from "@/components/blueprint/button";
 import { BlueprintPillToggle } from "@/components/blueprint/pill-toggle";
 import { useBlueprintTheme } from "@/components/providers/theme-provider";
@@ -171,6 +172,7 @@ function SidebarNavigationLink({
   return (
     <Link
       aria-label={item.label}
+      aria-current={isActive ? "page" : undefined}
       className={cn(
         navLinkClassName,
         isActive && item.kind === "dashboard" && "blueprint-fill border-brand text-white",
@@ -250,6 +252,9 @@ export function AppShell({ boards, children, user }: AppShellProps) {
   const [sidebarTransitionsEnabled, setSidebarTransitionsEnabled] = useState(false);
   const [themePreference, setThemePreference] = useState<ThemePreference>(user.themePreference);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const { triggerRef: accountTriggerRef, menuRef: accountMenuRef } = useMenu(accountMenuOpen, () => setAccountMenuOpen(false));
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const mobileTriggerRef = useMobileDrawer(drawerRef, mobileOpen, () => setMobileOpen(false));
   const [boardOrder, setBoardOrder] = useState(boards);
   const [boardReorderError, setBoardReorderError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -546,6 +551,7 @@ export function AppShell({ boards, children, user }: AppShellProps) {
       <div className="relative mt-auto border-t border-line-soft pt-5">
         <button
           aria-label="Account menu"
+          ref={accountTriggerRef}
           aria-expanded={accountMenuOpen}
           aria-haspopup="menu"
           className={cn(
@@ -593,6 +599,7 @@ export function AppShell({ boards, children, user }: AppShellProps) {
             <div
               className="blueprint-surface absolute bottom-[calc(100%+0.5rem)] left-0 z-20 w-60 overflow-hidden p-1.5"
               role="menu"
+              ref={accountMenuRef}
             >
               <div className="space-y-2 px-2 pb-2 pt-1.5">
                 <p className="blueprint-eyebrow">Theme</p>
@@ -669,6 +676,7 @@ export function AppShell({ boards, children, user }: AppShellProps) {
 
       <div className="min-h-screen lg:flex">
         <div
+          ref={drawerRef}
           className={cn(
             "fixed inset-y-0 left-0 z-50 w-[min(17rem,calc(100vw-1rem))] -translate-x-full transition-transform duration-200 lg:static lg:block lg:h-screen lg:translate-x-0 lg:overflow-y-auto",
             sidebarWidthClass,
@@ -692,6 +700,7 @@ export function AppShell({ boards, children, user }: AppShellProps) {
           {!mobileOpen ? (
             <button
               aria-label="Open mobile navigation"
+              ref={mobileTriggerRef}
               className="fixed left-4 top-4 z-30 flex h-10 w-10 items-center justify-center rounded-lg border border-line-strong bg-surface-control text-text-primary shadow-[0_10px_20px_rgba(31,79,207,0.12)] transition hover:bg-surface-control-hover focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2 lg:hidden"
               onClick={() => setMobileOpen(true)}
               type="button"

@@ -2,10 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { Pencil, Trash2, X } from "lucide-react";
-import { useEffect, useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 
 import { BoardIcon } from "@/components/board-icon";
 import { BlueprintButton } from "@/components/blueprint/button";
+import { BlueprintDialog } from "@/components/blueprint/dialog";
 import { BlueprintInput } from "@/components/blueprint/input";
 import { useToast } from "@/components/providers/toast-provider";
 import { availableBoardIcons, boardAccentPalette } from "@/lib/domain";
@@ -22,21 +23,6 @@ type ModalState = { kind: "closed" } | { kind: "edit" } | { kind: "delete" };
 
 export function BoardTitleActions({ board }: { board: BoardSummary }) {
   const [modal, setModal] = useState<ModalState>({ kind: "closed" });
-
-  useEffect(() => {
-    if (modal.kind === "closed") {
-      return;
-    }
-
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setModal({ kind: "closed" });
-      }
-    };
-
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [modal.kind]);
 
   const handleClose = () => setModal({ kind: "closed" });
 
@@ -88,17 +74,11 @@ function BoardModal({
   title: string;
 }) {
   return (
-    <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-foreground/40 p-4 backdrop-blur-sm"
-      onClick={onClose}
+    <BlueprintDialog
+      label={label}
+      onClose={onClose}
+      className="blueprint-surface blueprint-surface-strong max-h-[calc(100dvh-2rem)] w-full max-w-md space-y-4 overflow-y-auto rounded-xl p-5 shadow-2xl"
     >
-      <div
-        aria-label={label}
-        aria-modal="true"
-        className="blueprint-surface blueprint-surface-strong max-h-[calc(100vh-2rem)] w-full max-w-md space-y-4 overflow-y-auto rounded-xl p-5 shadow-2xl"
-        onClick={(event) => event.stopPropagation()}
-        role="dialog"
-      >
         <div className="flex items-start justify-between gap-3">
           <h2 className="text-lg font-semibold text-text-primary">{title}</h2>
           <button
@@ -111,8 +91,7 @@ function BoardModal({
           </button>
         </div>
         {children}
-      </div>
-    </div>
+    </BlueprintDialog>
   );
 }
 
@@ -164,6 +143,7 @@ function EditBoardModalContent({
     <form className="space-y-3" onSubmit={handleSubmit}>
       <BlueprintInput
         autoFocus
+        data-dialog-initial-focus
         maxLength={60}
         onChange={(event) => setName(event.target.value)}
         placeholder="Board name"

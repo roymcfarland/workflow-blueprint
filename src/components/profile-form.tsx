@@ -68,6 +68,9 @@ export function ProfileForm({ user }: ProfileFormProps) {
         return;
       }
 
+      setValue("currentPassword", "");
+      setValue("newPassword", "");
+      setValue("confirmPassword", "");
       setSaveStatus("saved");
       setSaveMessage(null);
       router.refresh();
@@ -78,12 +81,12 @@ export function ProfileForm({ user }: ProfileFormProps) {
   return (
     <form className="space-y-7" onSubmit={onSubmit}>
       <div className="auto-fit-grid gap-4 [--auto-fit-min:16rem]">
-        <Field error={errors.name?.message} label="Name">
-          <BlueprintInput {...register("name")} />
+        <Field error={errors.name?.message} htmlFor="profile-name" label="Name">
+          <BlueprintInput id="profile-name" {...register("name")} />
         </Field>
 
-        <Field error={errors.email?.message} label="Email">
-          <BlueprintInput {...register("email")} />
+        <Field error={errors.email?.message} htmlFor="profile-email" label="Email">
+          <BlueprintInput id="profile-email" type="email" {...register("email")} />
         </Field>
       </div>
 
@@ -101,16 +104,31 @@ export function ProfileForm({ user }: ProfileFormProps) {
       <div className="space-y-3">
         <p className="blueprint-eyebrow">Change password</p>
         <div className="auto-fit-grid gap-4 [--auto-fit-min:14rem]">
-          <Field error={errors.currentPassword?.message} label="Current password">
-            <BlueprintInput type="password" {...register("currentPassword")} />
+          <Field error={errors.currentPassword?.message} htmlFor="profile-currentPassword" label="Current password">
+            <BlueprintInput
+              id="profile-currentPassword"
+              type="password"
+              autoComplete="current-password"
+              {...register("currentPassword")}
+            />
           </Field>
 
-          <Field error={errors.newPassword?.message} label="New password">
-            <BlueprintInput type="password" {...register("newPassword")} />
+          <Field error={errors.newPassword?.message} htmlFor="profile-newPassword" label="New password">
+            <BlueprintInput
+              id="profile-newPassword"
+              type="password"
+              autoComplete="new-password"
+              {...register("newPassword")}
+            />
           </Field>
 
-          <Field error={errors.confirmPassword?.message} label="Confirm password">
-            <BlueprintInput type="password" {...register("confirmPassword")} />
+          <Field error={errors.confirmPassword?.message} htmlFor="profile-confirmPassword" label="Confirm password">
+            <BlueprintInput
+              id="profile-confirmPassword"
+              type="password"
+              autoComplete="new-password"
+              {...register("confirmPassword")}
+            />
           </Field>
         </div>
       </div>
