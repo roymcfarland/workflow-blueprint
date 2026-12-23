@@ -9,7 +9,7 @@ export default async function BoardPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ new?: string }>;
+  searchParams: Promise<{ new?: string; task?: string }>;
 }) {
   const user = await requireCurrentUser();
   const [{ slug }, query] = await Promise.all([params, searchParams]);
@@ -22,6 +22,7 @@ export default async function BoardPage({
   return (
     <BoardWorkspace
       autoOpenNewTask={query.new === "1"}
+      initialTaskId={query.task}
       board={board}
       key={board.id}
     />

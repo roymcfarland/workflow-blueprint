@@ -3,6 +3,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
+
 import { BoardWorkspace } from "@/components/board-workspace";
 import type { BoardSnapshot, SerializedSubtask, SerializedTask } from "@/lib/data";
 
