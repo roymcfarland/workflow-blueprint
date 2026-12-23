@@ -1491,30 +1491,32 @@ function TaskPreview({
               <p className="break-words text-base font-semibold leading-snug">{task.title}</p>
             )}
           </div>
-          <div className="flex shrink-0 items-center gap-1">
-            {onComplete && task.status !== "DONE" && task.status !== "ARCHIVED" ? (
-              <button
-                aria-label={`Mark ${task.title} done`}
-                className="blueprint-action flex h-7 w-7 shrink-0 items-center justify-center rounded-md p-1 opacity-0 group-hover/task:opacity-100 group-focus-within/task:opacity-100 [@media(hover:none)]:opacity-100"
-                onClick={(event) => { event.stopPropagation(); onComplete(task); }}
-                onMouseDown={(event) => event.stopPropagation()}
-                type="button"
-              ><CircleCheck className="h-4 w-4" /></button>
-            ) : null}
-            {onOpenDetail && !presentation ? (
-              <button
-                aria-label="Edit task details"
-                className="blueprint-action rounded-md p-1 opacity-0 group-hover/task:opacity-100 group-focus-within/task:opacity-100 [@media(hover:none)]:opacity-100"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onOpenDetail(task);
-                }}
-                onMouseDown={(event) => event.stopPropagation()}
-                type="button"
-              >
-                <Pencil className="h-4 w-4" />
-              </button>
-            ) : null}
+          <div className="flex shrink-0 items-center gap-1 [@media(hover:hover)]:relative">
+            <div className="contents items-center gap-1 [@media(hover:hover)]:absolute [@media(hover:hover)]:right-full [@media(hover:hover)]:mr-1 [@media(hover:hover)]:flex [@media(hover:hover)]:rounded-md [@media(hover:hover)]:bg-[rgb(from_var(--surface-raised)_r_g_b/1)] [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:group-hover/task:opacity-100 [@media(hover:hover)]:group-focus-within/task:opacity-100 [@media(hover:hover)]:group-hover/task:pointer-events-auto [@media(hover:hover)]:group-focus-within/task:pointer-events-auto transition-opacity duration-150">
+              {onComplete && task.status !== "DONE" && task.status !== "ARCHIVED" ? (
+                <button
+                  aria-label={`Mark ${task.title} done`}
+                  className="blueprint-action flex h-7 w-7 shrink-0 items-center justify-center rounded-md p-1 opacity-0 group-hover/task:opacity-100 group-focus-within/task:opacity-100 [@media(hover:none)]:opacity-100"
+                  onClick={(event) => { event.stopPropagation(); onComplete(task); }}
+                  onMouseDown={(event) => event.stopPropagation()}
+                  type="button"
+                ><CircleCheck className="h-4 w-4" /></button>
+              ) : null}
+              {onOpenDetail && !presentation ? (
+                <button
+                  aria-label="Edit task details"
+                  className="blueprint-action rounded-md p-1 opacity-0 group-hover/task:opacity-100 group-focus-within/task:opacity-100 [@media(hover:none)]:opacity-100"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onOpenDetail(task);
+                  }}
+                  onMouseDown={(event) => event.stopPropagation()}
+                  type="button"
+                >
+                  <Pencil className="h-4 w-4" />
+                </button>
+              ) : null}
+            </div>
             {onToggleSubtasksMenu && !presentation ? (
               <button
                 aria-expanded={subtasksMenuOpen}
@@ -3250,10 +3252,13 @@ export function BoardWorkspace({
       throw new Error(formatApiFailure(response, body.message, "Unable to delete task."));
     }
 
-    const deletedTask = tasksRef.current.find((task) => task.id === taskId)!;
-    deleteFocusRef.current = workspaceRef.current!.querySelector<HTMLButtonElement>(
-      `button[aria-label="Add task to ${statusLabels[deletedTask.status]}"]`,
-    ) ?? workspaceRef.current!.querySelector<HTMLButtonElement>("[data-new-task]");
+    const deletedTask = tasksRef.current.find((task) => task.id === taskId);
+    const workspace = workspaceRef.current;
+    if (workspace && deletedTask) {
+      deleteFocusRef.current = workspace.querySelector<HTMLButtonElement>(
+        `button[aria-label="Add task to ${statusLabels[deletedTask.status]}"]`,
+      ) ?? workspace.querySelector<HTMLButtonElement>("[data-new-task]");
+    }
     setTasks((current) => current.filter((task) => task.id !== taskId));
     setTaskSaveStatus("saved");
     setTaskSaveMessage("Task removed");
