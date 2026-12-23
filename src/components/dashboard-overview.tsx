@@ -38,6 +38,7 @@ import {
 
 import { BoardIcon } from "@/components/board-icon";
 import { apiTokenScopeLabels, scopeClassName } from "@/components/admin/api-tokens-admin";
+import { useEditReturnFocus, useMenu } from "@/components/blueprint/interaction";
 import { BlueprintButton } from "@/components/blueprint/button";
 import { BlueprintCard } from "@/components/blueprint/card";
 import { PageTitle } from "@/components/blueprint/page-title";
@@ -79,6 +80,7 @@ function getTaskListKey(tasks: DashboardTaskSummary[]) {
 
 function NewTaskMenu({ boards }: { boards: DashboardSnapshot["boardBreakdown"] }) {
   const [open, setOpen] = useState(false);
+  const { triggerRef, menuRef } = useMenu(open, () => setOpen(false));
 
   if (boards.length === 0) {
     return null;
@@ -86,7 +88,7 @@ function NewTaskMenu({ boards }: { boards: DashboardSnapshot["boardBreakdown"] }
 
   return (
     <div className="relative">
-      <BlueprintButton onClick={() => setOpen((value) => !value)} variant="hero">
+      <BlueprintButton aria-expanded={open} aria-haspopup="menu" ref={triggerRef} onClick={() => setOpen((value) => !value)} variant="hero">
         <Plus className="h-4 w-4" />
         New Task
       </BlueprintButton>
@@ -102,6 +104,7 @@ function NewTaskMenu({ boards }: { boards: DashboardSnapshot["boardBreakdown"] }
           <div
             className="blueprint-surface absolute right-0 top-[calc(100%+0.5rem)] z-20 w-64 overflow-hidden p-1.5"
             role="menu"
+            ref={menuRef}
           >
             <p className="px-3 pb-1 pt-2 text-xs font-semibold text-text-muted">
               Pick a board
@@ -745,6 +748,7 @@ function SortableDashboardSubtaskRow({
   const [isEditing, setIsEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState(subtask.title);
   const editSettledRef = useRef(false);
+  const { returnFocus, triggerRef } = useEditReturnFocus();
   const {
     attributes,
     listeners,
@@ -773,6 +777,7 @@ function SortableDashboardSubtaskRow({
     editSettledRef.current = true;
 
     const title = draftTitle.trim();
+    returnFocus();
     setIsEditing(false);
 
     if (!title || title === subtask.title) {
@@ -791,6 +796,7 @@ function SortableDashboardSubtaskRow({
     }
     editSettledRef.current = true;
     setDraftTitle(subtask.title);
+    returnFocus();
     setIsEditing(false);
   }
 
@@ -800,6 +806,7 @@ function SortableDashboardSubtaskRow({
       commitEditing();
     } else if (event.key === "Escape") {
       event.preventDefault();
+      event.stopPropagation();
       cancelEditing();
     }
   }
@@ -844,6 +851,7 @@ function SortableDashboardSubtaskRow({
           className="min-w-0 flex-1 text-left text-subtask font-medium transition disabled:cursor-not-allowed disabled:opacity-30"
           disabled={disabled}
           onClick={startEditing}
+          ref={triggerRef}
           type="button"
         >
           {subtask.title}

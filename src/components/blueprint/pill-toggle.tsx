@@ -32,6 +32,7 @@ export function BlueprintPillToggle<T extends string>({
           return (
             <button
               key={option.value}
+              aria-pressed={active}
               className={cn(
                 "min-w-[4rem] rounded-full px-3 py-1.5 text-sm font-semibold transition outline-none focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2",
                 active

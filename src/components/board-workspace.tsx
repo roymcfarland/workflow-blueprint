@@ -53,6 +53,8 @@ import {
 } from "react";
 
 import { BoardTitleActions } from "@/components/board-title-actions";
+import { BlueprintDialog } from "@/components/blueprint/dialog";
+import { useEditReturnFocus, useEscapeLayer } from "@/components/blueprint/interaction";
 import { BlueprintButton } from "@/components/blueprint/button";
 import { BlueprintCard } from "@/components/blueprint/card";
 import { PageTitle } from "@/components/blueprint/page-title";
@@ -672,6 +674,7 @@ function PanelSubtaskEditorRow({
           }
           if (e.key === "Escape") {
             e.preventDefault();
+            e.stopPropagation();
             onTitleCancel();
           }
         }}
@@ -756,6 +759,8 @@ function SubtasksCardPanel({
     useSensor(MouseSensor, {
       activationConstraint: { distance: 6 },
     }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const taskSubtasksSignature = JSON.stringify(
     task.subtasks.map((subtask) => [
@@ -1785,6 +1790,7 @@ function EditableTaskTitle({
   const [isPending, startTransition] = useTransition();
   const [message, setMessage] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const { returnFocus, triggerRef } = useEditReturnFocus();
   const skipBlurSaveRef = useRef(false);
 
   useEffect(() => {
@@ -1798,6 +1804,7 @@ function EditableTaskTitle({
     skipBlurSaveRef.current = true;
     setDraft(task.title);
     setMessage(null);
+    returnFocus();
     setEditing(false);
   };
 
@@ -1817,6 +1824,7 @@ function EditableTaskTitle({
     if (title === task.title) {
       setDraft(task.title);
       setMessage(null);
+      returnFocus();
       setEditing(false);
       return;
     }
@@ -1826,6 +1834,7 @@ function EditableTaskTitle({
         await onRename(task, title);
         setDraft(title);
         setMessage(null);
+        returnFocus();
         setEditing(false);
       } catch (error) {
         /* v8 ignore next */ setMessage(error instanceof Error ? error.message : "Unable to rename task.");
@@ -1861,6 +1870,7 @@ function EditableTaskTitle({
 
             if (event.key === "Escape") {
               event.preventDefault();
+              event.stopPropagation();
               cancel();
               event.currentTarget.blur();
             }
@@ -1884,6 +1894,7 @@ function EditableTaskTitle({
         setDraft(task.title);
         setEditing(true);
       }}
+      ref={triggerRef}
       title="Rename task"
       type="button"
     >
@@ -1903,6 +1914,7 @@ function QuickAddTask({
   open: boolean;
   status: TaskStatus;
 }) {
+  const { returnFocus, triggerRef } = useEditReturnFocus();
   const label = `Add task to ${statusLabels[status]}`;
 
   if (!open) {
@@ -1911,6 +1923,7 @@ function QuickAddTask({
         aria-label={label}
         className="flex w-full items-center gap-2 rounded-lg border border-dashed border-line-soft px-3 py-2 text-sm font-semibold text-text-muted transition hover:border-line-strong hover:text-text-primary focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
         onClick={() => onOpenChange(true)}
+        ref={triggerRef}
         title={label}
         type="button"
       >
@@ -1924,7 +1937,10 @@ function QuickAddTask({
     <QuickAddTaskInput
       label={label}
       onCreate={onCreate}
-      onOpenChange={onOpenChange}
+      onClose={(opener) => {
+        returnFocus(opener);
+        onOpenChange(false);
+      }}
       status={status}
     />
   );
@@ -1933,14 +1949,18 @@ function QuickAddTask({
 function QuickAddTaskInput({
   label,
   onCreate,
-  onOpenChange,
+  onClose,
   status,
 }: {
   label: string;
   onCreate: (title: string, status: TaskStatus) => Promise<void>;
-  onOpenChange: (open: boolean) => void;
+  onClose: (opener?: HTMLElement) => void;
   status: TaskStatus;
 }) {
+  const [opener] = useState(() =>
+    document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+      ? document.activeElement : undefined,
+  );
   const [title, setTitle] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1959,7 +1979,7 @@ function QuickAddTaskInput({
     setError(null);
     try {
       await onCreate(value, status);
-      onOpenChange(false);
+      onClose(opener);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to create task.");
     } finally {
@@ -1975,7 +1995,7 @@ function QuickAddTaskInput({
         disabled={pending}
         onBlur={() => {
           if (!title.trim()) {
-            onOpenChange(false);
+            onClose(opener);
           }
         }}
         onChange={(event) => setTitle(event.target.value)}
@@ -1986,7 +2006,8 @@ function QuickAddTaskInput({
           }
           if (event.key === "Escape") {
             event.preventDefault();
-            onOpenChange(false);
+            event.stopPropagation();
+            onClose(opener);
           }
         }}
         placeholder="Task title, then press Enter"
@@ -2209,19 +2230,6 @@ function TaskDetailModal({
     // Re-seed only when the open task changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [taskId]);
-
-  useEffect(() => {
-    if (!task) {
-      return;
-    }
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [task, onClose]);
 
   if (!task) {
     return null;
@@ -2457,20 +2465,15 @@ function TaskDetailModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-foreground/40 p-4 backdrop-blur-sm"
-      onClick={onClose}
+    <BlueprintDialog
+      label={`Details for ${task.title}`}
+      onClose={onClose}
+      className="blueprint-surface blueprint-surface-strong max-h-[calc(100dvh-2rem)] w-full max-w-lg space-y-4 overflow-y-auto rounded-xl p-5 shadow-2xl"
     >
-      <div
-        aria-label={`Details for ${task.title}`}
-        aria-modal="true"
-        className="blueprint-surface blueprint-surface-strong max-h-[calc(100vh-2rem)] w-full max-w-lg space-y-4 overflow-y-auto rounded-xl p-5 shadow-2xl"
-        onClick={(event) => event.stopPropagation()}
-        role="dialog"
-      >
         <div className="flex items-start justify-between gap-3">
           <input
             aria-label="Task title"
+            data-dialog-initial-focus
             className="blueprint-control min-w-0 flex-1 rounded-md px-2 py-1 text-lg font-semibold text-text-primary outline-none transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
             disabled={saving}
             maxLength={180}
@@ -2820,8 +2823,7 @@ function TaskDetailModal({
             Delete task
           </button>
         </div>
-      </div>
-    </div>
+    </BlueprintDialog>
   );
 }
 
@@ -2944,21 +2946,7 @@ export function BoardWorkspace({
     };
   }, [board.slug]);
 
-  useEffect(() => {
-    if (!subtasksPanelTaskId) {
-      return;
-    }
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setSubtasksPanelTaskId(null);
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [subtasksPanelTaskId]);
+  useEscapeLayer(Boolean(subtasksPanelTaskId), 1, () => setSubtasksPanelTaskId(null));
 
   useEffect(() => {
     if (noteDraft === lastSavedNote.current) {
