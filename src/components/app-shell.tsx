@@ -564,7 +564,7 @@ export function AppShell({ boards, children, user }: AppShellProps) {
                 <span className="flex flex-wrap items-center gap-1.5">
                   <span className="truncate font-semibold text-text-primary">{user.name}</span>
                   {isAdmin ? (
-                    <span className="rounded-md border border-accent/40 bg-accent-soft px-1.5 py-0.5 text-[0.62rem] font-bold uppercase tracking-[0.1em] text-text-primary">
+                    <span className="rounded-md border border-accent/40 bg-accent-soft px-1.5 py-0.5 text-2xs font-bold uppercase tracking-[0.1em] text-text-primary">
                       Admin
                     </span>
                   ) : null}

@@ -360,7 +360,7 @@ function PriorityBadge({ priority }: { priority: ItemPriority }) {
   return (
     <span
       className={cn(
-        "inline-flex rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide",
+        "inline-flex rounded-md border px-2 py-0.5 text-2xs font-bold uppercase tracking-wide",
         priorityBadgeClass[priority],
       )}
     >
@@ -648,7 +648,7 @@ function PanelSubtaskEditorRow({
       aria-busy={isSaving || undefined}
       ref={(element) => { setNodeRef(element); rowRef(element); }}
       className={cn(
-        "group flex items-center gap-2 px-1 py-0.5",
+        "group flex items-center gap-2 px-1 py-0",
         row.isComplete && "opacity-80",
       )}
       style={{
@@ -658,7 +658,7 @@ function PanelSubtaskEditorRow({
     >
       <button
         aria-label="Reorder subtask"
-        className="shrink-0 text-text-muted"
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-muted"
         disabled={disabled}
         ref={setActivatorNodeRef}
         type="button"
@@ -669,10 +669,10 @@ function PanelSubtaskEditorRow({
       </button>
       <textarea
         aria-label="Subtask title"
-        className={cn(
-          "min-w-0 flex-1 cursor-text resize-none overflow-hidden rounded-md border border-transparent bg-transparent px-2 py-1 text-sm font-semibold text-text-primary outline-none transition hover:bg-surface-control/60 focus:border-line-soft focus:bg-surface-control focus-visible:outline-2 focus-visible:outline-brand",
+        className={`text-subtask ${cn(
+          "min-w-0 flex-1 cursor-text resize-none overflow-hidden rounded-md border border-transparent bg-transparent px-2 py-0.5 font-medium text-text-primary outline-none transition hover:bg-surface-control/60 focus:border-line-soft focus:bg-surface-control focus-visible:outline-2 focus-visible:outline-brand",
           row.isComplete && "text-text-muted line-through",
-        )}
+        )}`}
         disabled={disabled}
         maxLength={180}
         onBlur={(e) => onTitleBlur(e.currentTarget.value)}
@@ -697,7 +697,7 @@ function PanelSubtaskEditorRow({
         aria-label={row.isComplete ? "Mark subtask incomplete" : "Mark subtask complete"}
         aria-pressed={row.isComplete}
         className={cn(
-          "shrink-0 transition",
+          "flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition",
           row.isComplete
             ? "text-success"
             : "text-text-muted hover:text-success",
@@ -710,7 +710,7 @@ function PanelSubtaskEditorRow({
       </button>
       <button
         aria-label="Remove subtask"
-        className="shrink-0 text-text-muted transition hover:text-danger"
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-muted transition hover:text-danger"
         disabled={disabled}
         onClick={onRemove}
         type="button"
@@ -1426,7 +1426,7 @@ function SubtasksCardPanel({
         <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
         <input
           aria-label="Add subtask"
-          className="min-w-0 flex-1 border-0 bg-transparent p-0 text-sm font-semibold text-text-primary outline-none placeholder:text-text-muted"
+          className="min-w-0 flex-1 border-0 bg-transparent p-0 text-subtask font-medium text-text-primary outline-none placeholder:text-text-muted"
           maxLength={180}
           onBlur={(e) => handleSubtaskAdd(e.currentTarget.value, false)}
           onChange={(e) => setAddTitle(e.target.value)}

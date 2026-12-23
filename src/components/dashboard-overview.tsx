@@ -806,13 +806,17 @@ function SortableDashboardSubtaskRow({
 
   return (
     <div
-      className={cn("flex items-center gap-2 text-sm", isDragging && "opacity-60")}
+      className={cn(
+        "flex items-center gap-2 text-sm text-text-primary",
+        subtask.isComplete && "text-text-muted line-through",
+        isDragging && "opacity-60",
+      )}
       ref={(element) => { setNodeRef(element); rowRef(element); }}
       style={{ transform: CSS.Transform.toString(transform), transition }}
     >
       <button
         aria-label="Reorder subtask"
-        className="flex h-6 w-6 shrink-0 cursor-grab items-center justify-center text-text-muted active:cursor-grabbing"
+        className="flex h-6 w-6 min-h-7 min-w-7 shrink-0 cursor-grab items-center justify-center rounded-md text-text-muted active:cursor-grabbing"
         disabled={disabled}
         ref={setActivatorNodeRef}
         type="button"
@@ -825,7 +829,7 @@ function SortableDashboardSubtaskRow({
         <input
           aria-label={`Subtask title for ${subtask.title}`}
           autoFocus
-          className="min-w-0 flex-1 rounded-md border border-line-strong bg-surface px-2 py-1 text-sm text-text-primary outline-none transition focus:border-brand disabled:opacity-30"
+          className="min-w-0 flex-1 rounded-md border border-line-strong bg-surface px-2 py-0.5 text-subtask font-medium outline-none transition focus:border-brand disabled:opacity-30"
           disabled={disabled}
           onBlur={commitEditing}
           onChange={(event) => setDraftTitle(event.target.value)}
@@ -837,10 +841,7 @@ function SortableDashboardSubtaskRow({
       ) : (
         <button
           aria-label={`Edit subtask ${subtask.title}`}
-          className={cn(
-            "min-w-0 flex-1 text-left text-text-primary transition disabled:cursor-not-allowed disabled:opacity-30",
-            subtask.isComplete && "text-text-muted line-through",
-          )}
+          className="min-w-0 flex-1 text-left text-subtask font-medium transition disabled:cursor-not-allowed disabled:opacity-30"
           disabled={disabled}
           onClick={startEditing}
           type="button"
@@ -852,7 +853,7 @@ function SortableDashboardSubtaskRow({
         aria-label={subtask.isComplete ? "Mark subtask incomplete" : "Mark subtask complete"}
         aria-pressed={subtask.isComplete}
         className={cn(
-          "shrink-0 transition",
+          "flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition",
           subtask.isComplete ? "text-success" : "text-text-muted hover:text-success",
         )}
         disabled={disabled}
@@ -863,7 +864,7 @@ function SortableDashboardSubtaskRow({
       </button>
       <button
         aria-label="Remove subtask"
-        className="shrink-0 text-text-muted transition hover:text-danger"
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-muted transition hover:text-danger"
         disabled={disabled}
         onClick={() => onDelete(subtask.id)}
         type="button"
@@ -1398,7 +1399,7 @@ function ThisWeekPanel({
                   className="flex flex-col items-center gap-1.5"
                   key={day.date.toISOString()}
                 >
-                  <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                  <span className="text-2xs font-semibold uppercase tracking-wide text-text-muted">
                     {label}
                   </span>
                   <div

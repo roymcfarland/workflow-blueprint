@@ -332,6 +332,7 @@ Builder agents must respect the sequencing of any PRs listed under "Active phase
 | **#308** | Clear the mysql2 advisory (audit) | `#308` | 2026-12-22. The production `npm audit` gate failed on every branch from 2026-12-21 on `mysql2 <=3.24.6` (GHSA-f763-mv98-7rv9, SQL injection under `NO_BACKSLASH_ESCAPES`, high), reachable only through `prisma`'s exact transitive pin; the app uses PostgreSQL and never loads it. Raised the root `overrides` floor from `^3.24.2` to the first patched version, `^3.25.0`; the lockfile resolves `mysql2@3.27.0` (within-major; `lru.min` and `sql-escaper` move with it, `named-placeholders` drops out). No application code change; `npm audit --omit=dev --audit-level=high` reports 0 high findings. |
 | **#309** | Slide delayed subtask completion moves | `#309` | Board card/list panels and dashboard In Progress subtasks slide into their delayed server order with a shared 350 ms Web Animations FLIP hook. Reduced motion and missing Web Animations support reorder instantly; drag start and unmount cancel active animations. |
 | **#310** | Docs: backfill the #306 ledger row | `#310` | #306 (Dependabot) shipped without its Shipped row; this documentation-only PR adds it. |
+| **#311** | Restore utility typography and tighten subtask rows | `#311` | Moves the form-control font reset into the base layer, preserves 16px controls on coarse pointers, and unifies small type tokens and compact subtask rows on boards and the dashboard. Adds CSS regression guards with negative controls. |
 
 ### Active phase
 
