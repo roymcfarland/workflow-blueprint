@@ -2914,6 +2914,7 @@ export function BoardWorkspace({
   const reorderGenerationRef = useRef(0);
   const reorderPersistChainRef = useRef(Promise.resolve());
   const tasksRef = useRef(tasks);
+  const openedInitialTaskIdsRef = useRef(new Set<string>());
 
   useLayoutEffect(() => {
     tasksRef.current = tasks;
@@ -3004,7 +3005,10 @@ export function BoardWorkspace({
         return;
       }
 
-      if (initialTaskId) setDetailTaskId(board.tasks.find((task) => task.id === initialTaskId)?.id ?? null);
+      if (initialTaskId && !openedInitialTaskIdsRef.current.has(initialTaskId)) {
+        openedInitialTaskIdsRef.current.add(initialTaskId);
+        setDetailTaskId(board.tasks.find((task) => task.id === initialTaskId)?.id ?? null);
+      }
       setArchiveMode(board.tasks.some((task) => task.id === initialTaskId && task.status === "ARCHIVED")
         ? "on" : readArchiveMode(board.slug) ?? ARCHIVE_MODE_DEFAULT);
       setViewMode(readViewMode(board.slug) ?? VIEW_MODE_DEFAULT);
@@ -3144,6 +3148,10 @@ export function BoardWorkspace({
   }
 
   async function handleComplete(task: SerializedTask) {
+    const snapshot = tasksRef.current.map((current) => ({
+      ...current,
+      subtasks: current.subtasks.map((subtask) => ({ ...subtask })),
+    }));
     setTasks((current) => mergeTask(current, {
       ...task,
       status: "DONE",
@@ -3160,7 +3168,7 @@ export function BoardWorkspace({
       handleTaskUpdatedFromServer(completedTask);
       showStatusToast(completedTask, task.status);
     } catch (error) {
-      setTasks((current) => mergeTask(current, task));
+      setTasks(snapshot);
       setTaskSaveStatus("error");
       setTaskSaveMessage(error instanceof Error ? error.message : "Unable to mark the task done.");
     }

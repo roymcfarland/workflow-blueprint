@@ -193,3 +193,18 @@ test("undo restores only its task and preserves other visible and restored rows"
   await screen.findByRole("button", { name: "Mark Second stale done" });
   expect(screen.getAllByRole("button", { name: /Mark .* stale done/ })).toHaveLength(2);
 });
+
+
+test("dashboard Undo PATCH restores IN_PROGRESS", async () => {
+  const original = taskSummary({ status: "IN_PROGRESS" });
+  render(<ToastProvider><DashboardOverview data={dashboardSnapshot({ inProgressTasks: [original] })} /></ToastProvider>);
+  fetchMock.mockResolvedValueOnce(apiResponse({}));
+  fireEvent.click(screen.getByRole("button", { name: "Mark Draft launch checklist done" }));
+  await screen.findByRole("button", { name: "Undo" });
+  fetchMock.mockResolvedValueOnce(apiResponse({}));
+  fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+  await screen.findByRole("button", { name: "Mark Draft launch checklist done" });
+  expect(fetchMock.mock.calls[1][0]).toBe(`/api/tasks/${original.id}`);
+  expect(fetchMock.mock.calls[1][1].method).toBe("PATCH");
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ status: "IN_PROGRESS" });
+});

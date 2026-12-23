@@ -191,6 +191,8 @@ test.each(["ON_DECK", "ARCHIVED"] as const)("opens and scrolls known %s deep lin
   expect(scroll).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" });
   fireEvent.click(screen.getByRole("button", { name: "Close details" }));
   expect(replace).toHaveBeenCalledWith("/boards/test-board?keep=yes#anchor", { scroll: false });
+  await act(async () => {});
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 test("ignores an unknown task and consumes new=1 while keeping other query params", async () => {
