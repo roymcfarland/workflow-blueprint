@@ -366,7 +366,7 @@ Daily-summary task ids are stable 48-bit hashes of the underlying UUIDs. `summar
 
 ## Scripts
 
-Before running the Vitest scripts, export `TEST_DATABASE_URL` pointing at an admin database on a disposable local PostgreSQL instance dedicated to testing. Use a role that can run `CREATE DATABASE` so the test harness can create, migrate, and drop a fresh database for each run. Keep `DIRECT_URL` and `POSTGRES_URL_NON_POOLING` unset in the test environment so the migration targets that database.
+Before running the Vitest scripts, export `TEST_DATABASE_URL` pointing at an admin database on a disposable local PostgreSQL instance dedicated to testing. Use a role that can run `CREATE DATABASE` so the test harness can create, migrate, and drop a fresh database for each run. Two forced-deadlock cases additionally need a role allowed to set `deadlock_timeout` (a superuser, as in CI) and are skipped otherwise. Keep `DIRECT_URL` and `POSTGRES_URL_NON_POOLING` unset in the test environment so the migration targets that database.
 
 ```bash
 npm run dev            # start the local Next.js server

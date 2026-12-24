@@ -536,7 +536,7 @@ Three layers of automated checks are required, each with distinct Verifier behav
 - Add `test`, `test:watch`, and `test:smoke` scripts to `package.json`.
 - Add one representative test per critical layer (one API route, one `data.ts` transaction, one Zod validator).
 - Add smoke tests for the homepage and external daily-summary API.
-- Run database integration tests against ephemeral PostgreSQL. Point `TEST_DATABASE_URL` at an admin database on a disposable local PostgreSQL instance. Use a role that can run `CREATE DATABASE` so the test harness can create, migrate, and drop its own database.
+- Run database integration tests against ephemeral PostgreSQL. Point `TEST_DATABASE_URL` at an admin database on a disposable local PostgreSQL instance. Use a role that can run `CREATE DATABASE` so the test harness can create, migrate, and drop its own database. Two forced-deadlock cases additionally need a role allowed to set `deadlock_timeout` (a superuser, as in CI) and are skipped otherwise.
 
 **Verifier behavior:**
 - **Hard-fail** any PR where `npm run lint` fails.

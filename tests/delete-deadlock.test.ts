@@ -1,13 +1,37 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { randomUUID } from "node:crypto";
+import { Client } from "pg";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { deleteBoardForUser, deleteTaskForUser, updateSubtaskForUser } from "@/lib/data";
 import * as db from "@/lib/db";
+import { preparePgConnection } from "@/lib/pg-tls";
 import { createTestBoard, createTestUser, resetDatabase } from "./helpers/database";
 
 const { prisma } = db;
+
+async function maySetDeadlockTimeout() {
+  const probe = new Client({
+    ...preparePgConnection(process.env.DATABASE_URL!),
+    connectionTimeoutMillis: 5_000,
+    query_timeout: 5_000,
+  });
+  try {
+    await probe.connect();
+    await probe.query("SET deadlock_timeout = '1s'");
+    return true;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "42501") {
+      return false;
+    }
+    throw error;
+  } finally {
+    await probe.end();
+  }
+}
+
+const canSetDeadlockTimeout = await maySetDeadlockTimeout();
 
 function outcome<T>(promise: Promise<T>) {
   return promise.then(
@@ -53,7 +77,9 @@ describe("deletion deadlock recovery", () => {
 
   for (const parent of ["task", "board"] as const) {
     for (const victim of ["deletion", "updater"] as const) {
-      test(`retries ${parent} deletion with ${victim} as the deadlock victim`, async () => {
+      const permissionNote = victim === "updater" ? " (requires permission to SET deadlock_timeout)" : "";
+      test.skipIf(victim === "updater" && !canSetDeadlockTimeout)(
+        `retries ${parent} deletion with ${victim} as the deadlock victim${permissionNote}`, async () => {
         const user = await createTestUser();
         const board = await createTestBoard(user.id);
         const task = await prisma.task.create({
@@ -70,12 +96,14 @@ describe("deletion deadlock recovery", () => {
         });
         const updaterName = `updater-${randomUUID()}`;
         const deleterName = `deleter-${randomUUID()}`;
-        // The disposable test role needs permission to SET deadlock_timeout.
-        // Only the selected session runs deadlock detection during this test.
+        // Deletion starts waiting first, so its detector fires first with equal
+        // default timeouts. Only forcing an updater victim needs privileged GUCs.
         const makeClient = (name: string, isVictim: boolean) => new PrismaClient({
           adapter: new PrismaPg({
             connectionString: process.env.DATABASE_URL,
-            options: `-c application_name=${name} -c deadlock_timeout=${isVictim ? "1s" : "1h"}`,
+            connectionTimeoutMillis: 5_000,
+            options: `-c application_name=${name}${victim === "updater"
+              ? ` -c deadlock_timeout=${isVictim ? "1s" : "1h"}` : ""}`,
           }),
           transactionOptions: { timeout: 20_000 },
         });
@@ -131,13 +159,26 @@ describe("deletion deadlock recovery", () => {
           },
         });
         const spy = vi.spyOn(db, "prisma", "get").mockReturnValue(routed);
-        const update = outcome(updateSubtaskForUser(user.id, task.subtasks[0].id, { isComplete: true }));
-        let deletion: ReturnType<typeof outcome<void>> | undefined;
+        const operations: Array<Promise<unknown>> = [];
         try {
-          await locked.promise;
-          deletion = outcome(parent === "task"
+          // Force both connections to authenticate before waiting on any gate.
+          await Promise.all([
+            updaterBase.$queryRaw`SELECT 1`,
+            deleterBase.$queryRaw`SELECT 1`,
+          ]);
+          const update = outcome(updateSubtaskForUser(user.id, task.subtasks[0].id, { isComplete: true }));
+          operations.push(update);
+          await Promise.race([
+            locked.promise,
+            update.then((result) => {
+              if (result.status === "rejected") throw result.reason;
+              throw new Error("Updater finished before acquiring the expected child lock.");
+            }),
+          ]);
+          const deletion = outcome(parent === "task"
             ? deleteTaskForUser(user.id, task.id)
             : deleteBoardForUser(user.id, board.slug));
+          operations.push(deletion);
           // The cascade holds the parent Task row and waits on the child's xid.
           // The sortOrder update's FK check needs KEY SHARE on that parent,
           // closing the cycle (confirmed by PostgreSQL's deadlock CONTEXT).
@@ -181,7 +222,7 @@ describe("deletion deadlock recovery", () => {
           }
         } finally {
           resume.resolve();
-          await Promise.all([update, deletion]);
+          await Promise.all(operations);
           spy.mockRestore();
           await Promise.all([updaterBase.$disconnect(), deleterBase.$disconnect()]);
         }
