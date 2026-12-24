@@ -276,6 +276,10 @@ function sectionOrder() {
     );
 }
 
+// Vitest globals are disabled, so Testing Library does not install automatic cleanup.
+// Every panel group must unmount its dashboard before the next test starts.
+afterEach(cleanup);
+
 describe("DashboardOverview in-progress panel", () => {
   beforeEach(() => {
     fetchMock = vi.fn();

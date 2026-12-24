@@ -426,27 +426,24 @@ describe("TaskDetailModal remaining CRUD", () => {
     fetchMock.mockResolvedValueOnce(
       apiResponse({ ok: true, task: task({ description: null }) }),
     );
-    const { container } = render(<BoardWorkspace board={boardSnapshot(initialTask)} />);
+    render(<BoardWorkspace board={boardSnapshot(initialTask)} />);
     openTaskDetails();
     const textarea = screen.getByLabelText("Description") as HTMLTextAreaElement;
     await waitFor(() => expect(textarea.value).toBe("Existing detail"));
-    const workspace = container.firstElementChild as HTMLElement;
-    const descriptionFocusedRef = findTaskDetailRefs(workspace).find(
-      (ref) => typeof ref.current === "boolean",
-    );
-    expect(descriptionFocusedRef?.current).toBe(false);
+    expect(document.activeElement).not.toBe(textarea);
     textarea.focus();
     expect(document.activeElement).toBe(textarea);
-    expect(descriptionFocusedRef?.current).toBe(true);
 
     fireEvent.change(textarea, { target: { value: "" } });
     expect(fetchMock).not.toHaveBeenCalled();
     textarea.blur();
-    expect(descriptionFocusedRef?.current).toBe(false);
+    expect(document.activeElement).not.toBe(textarea);
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(requestJsonBody(init)?.description).toBeNull();
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/tasks/task-active");
+    expect(init.method).toBe("PATCH");
+    expect(requestJsonBody(init)).toEqual({ description: null });
     expect(textarea.value).toBe("");
   });
 
