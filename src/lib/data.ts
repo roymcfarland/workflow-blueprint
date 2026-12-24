@@ -1206,7 +1206,7 @@ export async function deleteTaskForUser(
   taskId: string,
   options: TaskMutationOptions = {},
 ) {
-  const deleted = await prisma.task.deleteMany({
+  const deleted = await withSerializationRetry(() => prisma.task.deleteMany({
     where: {
       id: taskId,
       ...(options.visibleOnly ? visibleTasksWhere(new Date()) : {}),
@@ -1214,7 +1214,7 @@ export async function deleteTaskForUser(
         userId,
       },
     },
-  });
+  }));
 
   if (deleted.count === 0) {
     throw new Error("Task not found.");
@@ -2171,14 +2171,16 @@ export async function updateBoardForUser(userId: string, currentSlug: string, in
 }
 
 export async function deleteBoardForUser(userId: string, slug: string) {
-  const board = await findBoardForUser(userId, slug);
+  return withSerializationRetry(async () => {
+    const board = await findBoardForUser(userId, slug);
 
-  if (!board) {
-    throw new Error("Board not found.");
-  }
+    if (!board) {
+      throw new Error("Board not found.");
+    }
 
-  await prisma.board.delete({
-    where: { id: board.id },
+    await prisma.board.delete({
+      where: { id: board.id },
+    });
   });
 }
 
