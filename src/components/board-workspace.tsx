@@ -2254,7 +2254,6 @@ function TaskDetailModal({
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const descriptionFocusedRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
 
@@ -2632,7 +2631,6 @@ function TaskDetailModal({
             className="blueprint-control min-h-[6rem] w-full rounded-md px-2 py-1.5 text-sm font-normal leading-relaxed outline-none transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
             disabled={saving}
             onBlur={() => {
-              descriptionFocusedRef.current = false;
               const next = description.trim() === "" ? null : description;
               const current = task.description ?? null;
               if (next !== current) {
@@ -2640,9 +2638,6 @@ function TaskDetailModal({
               }
             }}
             onChange={(event) => setDescription(event.target.value)}
-            onFocus={() => {
-              descriptionFocusedRef.current = true;
-            }}
             placeholder="Add detail…"
             value={description}
           />

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from "vitest";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 
@@ -13,6 +13,7 @@ import type { BoardSnapshot, SerializedTask } from "@/lib/data";
 // drive the real sensors, real collision detection, and real handlers.
 
 let fetchMock: ReturnType<typeof vi.fn>;
+let documentListeners: MockInstance<Document["addEventListener"]>;
 
 function task(overrides: Partial<SerializedTask> = {}): SerializedTask {
   return {
@@ -164,6 +165,7 @@ function deferred<T>() {
 }
 
 beforeEach(() => {
+  documentListeners = vi.spyOn(document, "addEventListener");
   localStorage.clear();
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
@@ -184,8 +186,17 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.useRealTimers();
+  // Cancel a sensor even when an assertion failed before its mouseup.
+  fireEvent.keyDown(document, { code: "Escape", key: "Escape" });
   cleanup();
+  // The real mouse sensor delays removing capture-click guards for 50ms.
+  // Remove this test's guards now so they cannot swallow the next test's clicks.
+  for (const [type, listener, options] of documentListeners.mock.calls) {
+    if (type === "click" && (options === true || (typeof options === "object" && options.capture))) {
+      document.removeEventListener(type, listener, options);
+    }
+  }
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   localStorage.clear();
