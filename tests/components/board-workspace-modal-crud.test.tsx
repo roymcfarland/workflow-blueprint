@@ -263,7 +263,7 @@ describe("TaskDetailModal remaining CRUD", () => {
     await waitFor(() => expect(datedInput.value).toBe("2026-08-20"));
   });
 
-  test("discards a closed task's queued seed before opening another task", () => {
+  test("keeps fields seeded across close/reopen while workspace microtasks are queued", () => {
     const queuedMicrotasks: VoidFunction[] = [];
     vi.spyOn(globalThis, "queueMicrotask").mockImplementation((callback) => {
       queuedMicrotasks.push(callback);
@@ -280,6 +280,7 @@ describe("TaskDetailModal remaining CRUD", () => {
 
     openTaskDetails(0);
     expect(screen.getByRole("dialog", { name: "Details for First task" })).toBeDefined();
+    expect((screen.getByLabelText("Task title") as HTMLInputElement).value).toBe("First task");
     expect(queuedMicrotasks.length).toBeGreaterThan(0);
 
     fireEvent.keyDown(window, { key: "Escape" });
@@ -288,8 +289,7 @@ describe("TaskDetailModal remaining CRUD", () => {
 
     openTaskDetails(1);
     const titleInput = screen.getByLabelText("Task title") as HTMLInputElement;
-    expect(titleInput.value).toBe("");
-    expect(queuedMicrotasks.length).toBeGreaterThan(0);
+    expect(titleInput.value).toBe("Second task");
 
     flushQueuedMicrotasks();
     expect(titleInput.value).toBe("Second task");

@@ -2256,39 +2256,12 @@ function TaskDetailModal({
   const [error, setError] = useState<string | null>(null);
   const descriptionFocusedRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const taskId = task?.id ?? null;
+  const titleInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (!task) {
-      descriptionFocusedRef.current = false;
-      return;
-    }
-
-    descriptionFocusedRef.current = false;
-    const nextTitle = task.title;
-    const nextPriority = task.priority;
-    const nextDueDate = task.dueDate ? task.dueDate.slice(0, 10) : "";
-    const nextDescription = task.description ?? "";
-    let mounted = true;
-    queueMicrotask(() => {
-      if (!mounted) {
-        return;
-      }
-
-      setTitle(nextTitle);
-      setPriority(nextPriority);
-      setDueDate(nextDueDate);
-      setRecurrence(task.recurrence);
-      setDescription(nextDescription);
-      setError(null);
-    });
-
-    return () => {
-      mounted = false;
-    };
-    // Re-seed only when the open task changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [taskId]);
+  useLayoutEffect(() => {
+    // The dialog frame stays mounted when switching tasks; focus its fresh editor.
+    titleInputRef.current?.focus();
+  }, []);
 
   if (!task) {
     return null;
@@ -2524,15 +2497,12 @@ function TaskDetailModal({
   };
 
   return (
-    <BlueprintDialog
-      label={`Details for ${task.title}`}
-      onClose={onClose}
-      className="blueprint-surface blueprint-surface-strong max-h-[calc(100dvh-2rem)] w-full max-w-lg space-y-4 overflow-y-auto rounded-xl p-5 shadow-2xl"
-    >
+    <>
         <div className="flex items-start justify-between gap-3">
           <input
             aria-label="Task title"
             data-dialog-initial-focus
+            ref={titleInputRef}
             className="blueprint-control min-w-0 flex-1 rounded-md px-2 py-1 text-lg font-semibold text-text-primary outline-none transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
             disabled={saving}
             maxLength={180}
@@ -2895,7 +2865,7 @@ function TaskDetailModal({
             Delete task
           </button>
         </div>
-    </BlueprintDialog>
+    </>
   );
 }
 
@@ -3521,6 +3491,26 @@ export function BoardWorkspace({
     </DndContext>
   );
 
+  const closeTaskDetails = () => {
+    setDetailTaskId(null);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("task")) {
+      url.searchParams.delete("task");
+      router.replace(`${url.pathname}${url.search}${url.hash}`, { scroll: false });
+    }
+  };
+  // Keep the dialog's focus-return target while replacing only the task's editor.
+  const detailFields = (
+    <TaskDetailModal
+      key={detailTask?.id}
+      onClose={closeTaskDetails}
+      onDelete={handleDeleteTask}
+      onSave={handleSaveTask}
+      onTaskUpdated={handleTaskUpdatedFromServer}
+      task={detailTask}
+    />
+  );
+
   return (
     <div
       ref={workspaceRef}
@@ -3620,20 +3610,15 @@ export function BoardWorkspace({
         ) : null}
       </div>
 
-      <TaskDetailModal
-        onClose={() => {
-          setDetailTaskId(null);
-          const url = new URL(window.location.href);
-          if (url.searchParams.has("task")) {
-            url.searchParams.delete("task");
-            router.replace(`${url.pathname}${url.search}${url.hash}`, { scroll: false });
-          }
-        }}
-        onDelete={handleDeleteTask}
-        onSave={handleSaveTask}
-        onTaskUpdated={handleTaskUpdatedFromServer}
-        task={detailTask}
-      />
+      {detailTask ? (
+        <BlueprintDialog
+          label={`Details for ${detailTask.title}`}
+          onClose={closeTaskDetails}
+          className="blueprint-surface blueprint-surface-strong max-h-[calc(100dvh-2rem)] w-full max-w-lg space-y-4 overflow-y-auto rounded-xl p-5 shadow-2xl"
+        >
+          {detailFields}
+        </BlueprintDialog>
+      ) : detailFields}
     </div>
   );
 }
