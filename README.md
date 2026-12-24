@@ -366,7 +366,7 @@ Daily-summary task ids are stable 48-bit hashes of the underlying UUIDs. `summar
 
 ## Scripts
 
-Before running the Vitest scripts, export `TEST_DATABASE_URL` pointing at an admin database on a disposable local PostgreSQL instance dedicated to testing. Use a role that can run `CREATE DATABASE` so the test harness can create, migrate, and drop a fresh database for each run. Keep `DIRECT_URL` and `POSTGRES_URL_NON_POOLING` unset in the test environment so the migration targets that database.
+Before running the Vitest scripts, export `TEST_DATABASE_URL` pointing at an admin database on a disposable local PostgreSQL instance dedicated to testing. Use a role that can run `CREATE DATABASE` so the test harness can create, migrate, and drop a fresh database for each run. Two forced-deadlock cases additionally need a role allowed to set `deadlock_timeout` (a superuser, as in CI) and are skipped otherwise. Keep `DIRECT_URL` and `POSTGRES_URL_NON_POOLING` unset in the test environment so the migration targets that database.
 
 ```bash
 npm run dev            # start the local Next.js server
@@ -379,6 +379,7 @@ npm run test           # Vitest: data-layer, API-route, and component tests (eph
 npm run test:watch     # Vitest in watch mode
 npm run test:smoke     # Vitest: boots a real Next.js server and hits real routes
 npm run test:coverage  # Vitest with v8 coverage, excluding tests/smoke/**; enforces 100% thresholds on statements, branches, functions, and lines and fails below any of them (uploaded to Codecov in CI)
+npm run test:coverage -- --sequence.seed=<n> # replay a failure using its printed seed
 npm run generate:openapi # regenerate docs/openapi.yaml from src/lib/external-contract.ts
 npm run postinstall    # runs automatically after npm install: prisma generate
 npm run db:deploy      # apply checked-in Prisma migrations

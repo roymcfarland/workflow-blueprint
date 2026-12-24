@@ -22,6 +22,7 @@ export default defineConfig({
     fileParallelism: false,
     globalSetup: ["./tests/setup/global.ts"],
     hookTimeout: 60_000,
+    sequence: { shuffle: { files: true, tests: true } },
     setupFiles: ["./tests/setup/vitest.setup.ts"],
     testTimeout: 60_000,
   },

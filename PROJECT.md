@@ -342,6 +342,7 @@ Builder agents must respect the sequencing of any PRs listed under "Active phase
 | **#318** | Seed task dialog fields synchronously | `#318` | Keys the task editor by task ID inside a stable dialog frame and removes deferred field seeding so initial focus and blur always see initialized values. Same-task refreshes preserve drafts; switching tasks resets every field while retaining focus return. Adds a deterministic regression for the title error surviving its queued reset, first-render and refresh checks, and updates the one test that expected the empty intermediate title. |
 | **#319** | Collapse board filters on phones | `#319` | Keeps search and a counted Filters disclosure on one phone row, reveals select criteria on demand, preserves the desktop layout and accessible search label. Adds responsive structure and disclosure regressions. |
 | **#320** | Remove test order dependence | `#320` | Isolates dashboard renders and drag-sensor document listeners, replaces description-ref internals with focus and exact PATCH assertions, and removes the unread ref. Thirty post-fix shuffled seeds eliminate the component failures; seed 27 exposes a separate task-deletion deadlock. The shuffle guard stays off pending that fix; coverage thresholds remain at 100%. |
+| **#321** | Retry task and board deletion on deadlock; shuffle test runs | `#321` | Reuses the existing three-attempt P2034 retry for task deletion and board lookup/deletion, preserving not-found errors after a competing deletion. Real PostgreSQL tests coordinate both deadlock victims for both cascades; the observed 40P01 errors already map to P2034. Thirty shuffled full-suite seeds and ten smoke seeds pass; file/test shuffling is enabled. |
 
 ### Active phase
 
@@ -535,7 +536,7 @@ Three layers of automated checks are required, each with distinct Verifier behav
 - Add `test`, `test:watch`, and `test:smoke` scripts to `package.json`.
 - Add one representative test per critical layer (one API route, one `data.ts` transaction, one Zod validator).
 - Add smoke tests for the homepage and external daily-summary API.
-- Run database integration tests against ephemeral PostgreSQL. Point `TEST_DATABASE_URL` at an admin database on a disposable local PostgreSQL instance. Use a role that can run `CREATE DATABASE` so the test harness can create, migrate, and drop its own database.
+- Run database integration tests against ephemeral PostgreSQL. Point `TEST_DATABASE_URL` at an admin database on a disposable local PostgreSQL instance. Use a role that can run `CREATE DATABASE` so the test harness can create, migrate, and drop its own database. Two forced-deadlock cases additionally need a role allowed to set `deadlock_timeout` (a superuser, as in CI) and are skipped otherwise.
 
 **Verifier behavior:**
 - **Hard-fail** any PR where `npm run lint` fails.

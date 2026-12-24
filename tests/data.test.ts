@@ -372,7 +372,42 @@ function prismaKnownRequestError(code: string) {
   });
 }
 
+function prismaDeadlockError(modelName = "Task") {
+  return new Prisma.PrismaClientKnownRequestError("Transaction failed due to a deadlock", {
+    code: "P2034",
+    clientVersion: "7.10.1",
+    meta: {
+      modelName,
+      driverAdapterError: {
+        name: "DriverAdapterError",
+        cause: {
+          kind: "TransactionWriteConflict",
+          originalCode: "40P01",
+          originalMessage: "deadlock detected",
+        },
+      },
+    },
+  });
+}
+
 describe("withSerializationRetry", () => {
+  test("recognizes and retries the observed PostgreSQL deadlock error", async () => {
+    const deadlock = prismaDeadlockError();
+    const run = vi.fn().mockRejectedValueOnce(deadlock).mockResolvedValue("recovered");
+
+    expect(isSerializationFailure(deadlock)).toBe(true);
+    await expect(withSerializationRetry(run)).resolves.toBe("recovered");
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  test("rethrows the original deadlock error after exactly three attempts", async () => {
+    const deadlock = prismaDeadlockError();
+    const run = vi.fn().mockRejectedValue(deadlock);
+
+    await expect(withSerializationRetry(run)).rejects.toBe(deadlock);
+    expect(run).toHaveBeenCalledTimes(3);
+  });
+
   test("returns a successful first attempt without retrying", async () => {
     const run = vi.fn().mockResolvedValue("result");
 
@@ -419,6 +454,76 @@ describe("src/lib/data.ts", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     await resetDatabase();
+  });
+
+  test("a retried task deletion reports not found when another deleter wins", async () => {
+    const user = await createTestUser();
+    const board = await createTestBoard(user.id);
+    const task = await createDataTask({ boardId: board.id });
+    let attempts = 0;
+    const client = prisma.$extends({
+      query: {
+        task: {
+          async deleteMany({ args, query }) {
+            attempts += 1;
+            if (attempts === 1) {
+              await prisma.task.deleteMany(args);
+              throw prismaDeadlockError();
+            }
+            return query(args);
+          },
+        },
+      },
+    });
+    const routed = new Proxy(prisma, {
+      get(target, property) {
+        return property === "task" ? client.task : Reflect.get(target, property);
+      },
+    });
+    const spy = vi.spyOn(db, "prisma", "get").mockReturnValue(routed);
+    try {
+      await expect(deleteTaskForUser(user.id, task.id)).rejects.toThrow("Task not found.");
+      expect(attempts).toBe(2);
+      await expect(prisma.task.findUnique({ where: { id: task.id } })).resolves.toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test("a retried board deletion repeats ownership lookup and reports not found when another deleter wins", async () => {
+    const user = await createTestUser();
+    const board = await createTestBoard(user.id);
+    let lookups = 0;
+    let attempts = 0;
+    const client = prisma.$extends({
+      query: {
+        board: {
+          async findFirst({ args, query }) {
+            lookups += 1;
+            return query(args);
+          },
+          async delete({ args }) {
+            attempts += 1;
+            await prisma.board.delete(args);
+            throw prismaDeadlockError("Board");
+          },
+        },
+      },
+    });
+    const routed = new Proxy(prisma, {
+      get(target, property) {
+        return property === "board" ? client.board : Reflect.get(target, property);
+      },
+    });
+    const spy = vi.spyOn(db, "prisma", "get").mockReturnValue(routed);
+    try {
+      await expect(deleteBoardForUser(user.id, board.slug)).rejects.toThrow("Board not found.");
+      expect(lookups).toBe(2);
+      expect(attempts).toBe(1);
+      await expect(prisma.board.findUnique({ where: { id: board.id } })).resolves.toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   test("creates a task and subtasks through the Serializable task transaction", async () => {
