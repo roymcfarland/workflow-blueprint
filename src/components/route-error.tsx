@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 
 import { BlueprintButton } from "@/components/blueprint/button";
 import { BlueprintCard } from "@/components/blueprint/card";
+import { cn } from "@/lib/utils";
 
 export type RouteErrorProps = {
   error: unknown;
@@ -14,7 +15,9 @@ export function RouteError({
   error,
   retry,
   destination,
-}: RouteErrorProps & { destination: "/" | "/dashboard" }) {
+  insideShell = false,
+}: RouteErrorProps & { destination: "/" | "/dashboard"; insideShell?: boolean }) {
+  const Container = insideShell ? "div" : "main";
   const headingRef = useRef<HTMLHeadingElement>(null);
   const digest = error instanceof Error ? (error as Error & { digest?: unknown }).digest : undefined;
 
@@ -24,7 +27,12 @@ export function RouteError({
   }, []);
 
   return (
-    <main className="route-error mx-auto w-full max-w-2xl px-4 py-10 sm:px-6 sm:py-16">
+    <Container
+      className={cn(
+        "route-error w-full max-w-2xl",
+        !insideShell && "mx-auto px-4 py-10 sm:px-6 sm:py-16",
+      )}
+    >
       <BlueprintCard className="space-y-6 p-6 sm:p-8">
         <h1
           className="blueprint-display text-3xl text-text-primary sm:text-4xl"
@@ -48,6 +56,6 @@ export function RouteError({
           </BlueprintButton>
         </div>
       </BlueprintCard>
-    </main>
+    </Container>
   );
 }

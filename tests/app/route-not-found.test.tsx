@@ -15,9 +15,14 @@ afterEach(() => {
 });
 
 describe.each([
-  { name: "app not found", Component: AppNotFound, destination: "/dashboard", link: "Back to dashboard" },
-  { name: "root not found", Component: NotFound, destination: "/", link: "Back to home" },
-])("$name", ({ Component, destination, link }) => {
+  { name: "app not found", Component: AppNotFound, destination: "/dashboard", link: "Back to dashboard", mainCount: 0 },
+  { name: "root not found", Component: NotFound, destination: "/", link: "Back to home", mainCount: 1 },
+])("$name", ({ Component, destination, link, mainCount }) => {
+  test(`renders ${mainCount} main landmarks`, async () => {
+    const view = render(await Component());
+    expect(view.container.querySelectorAll("main")).toHaveLength(mainCount);
+  });
+
   test("explains the missing page and links to recovery", async () => {
     render(await Component());
     expect(screen.getByRole("heading", { level: 1, name: "Page not found" })).toBeDefined();

@@ -13,10 +13,10 @@ afterEach(() => {
 });
 
 describe.each([
-  { name: "app error", Component: AppError, destination: "/dashboard" },
-  { name: "root error", Component: RootError, destination: "/" },
-  { name: "global error", Component: GlobalError, destination: "/" },
-])("$name", ({ name, Component, destination }) => {
+  { name: "app error", Component: AppError, destination: "/dashboard", mainCount: 0 },
+  { name: "root error", Component: RootError, destination: "/", mainCount: 1 },
+  { name: "global error", Component: GlobalError, destination: "/", mainCount: 1 },
+])("$name", ({ name, Component, destination, mainCount }) => {
   function show(error: unknown, retry = vi.fn()) {
     if (name === "global error") {
       const frame = document.createElement("iframe");
@@ -26,6 +26,11 @@ describe.each([
     }
     return { ...render(<Component error={error} retry={retry} />), doc: document };
   }
+
+  test(`renders ${mainCount} main landmarks`, () => {
+    const view = show(new Error("private landmark error"));
+    expect(view.doc.querySelectorAll("main")).toHaveLength(mainCount);
+  });
 
   test("focuses the heading on mount", () => {
     const view = show(new Error("private focus error"));

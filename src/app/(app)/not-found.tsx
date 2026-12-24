@@ -6,7 +6,7 @@ import { PageTitle } from "@/components/blueprint/page-title";
 
 export default function AppNotFound() {
   return (
-    <main className="mx-auto w-full max-w-2xl px-4 py-10 sm:px-6 sm:py-16">
+    <div className="w-full max-w-2xl">
       <BlueprintCard className="space-y-6 p-6 sm:p-8">
         <PageTitle
           title="Page not found"
@@ -16,6 +16,6 @@ export default function AppNotFound() {
           <Link href="/dashboard">Back to dashboard</Link>
         </BlueprintButton>
       </BlueprintCard>
-    </main>
+    </div>
   );
 }
