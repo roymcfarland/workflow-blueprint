@@ -1,6 +1,6 @@
 "use client";
 
-import { appFetch } from "@/lib/client-fetch";
+import { appFetch, isRequestFailure } from "@/lib/client-fetch";
 
 import {
   closestCenter,
@@ -708,6 +708,40 @@ function PanelSubtaskEditorRow({
   );
 }
 
+// Toast actions retain the task ID and workspace callback after an editor unmounts.
+function useRemovalUndo(onTaskUpdated: TaskUpdatedHandler) {
+  const { showToast } = useToast();
+  return (taskId: string, kind: "subtasks" | "checklist", body: unknown) => {
+    const subtask = kind === "subtasks";
+    const fallback = subtask ? "Unable to restore the subtask." : "Unable to restore the checklist item.";
+    showToast(subtask ? "Subtask removed." : "Checklist item removed.", "success", {
+      label: "Undo",
+      onAction: () => {
+        void (async () => {
+          try {
+            const response = await appFetch(`/api/tasks/${taskId}/${kind}`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(body),
+            });
+            const result = await response.json().catch(() => null) as {
+              message?: string;
+              task?: SerializedTask;
+            } | null;
+            if (!response.ok || !result?.task) {
+              showToast(result?.message ?? fallback, "error");
+              return;
+            }
+            onTaskUpdated(result.task);
+          } catch (error) {
+            showToast(isRequestFailure(error) ? error.message : fallback, "error");
+          }
+        })();
+      },
+    });
+  };
+}
+
 function SubtasksCardPanel({
   onTaskUpdated,
   panelRef,
@@ -718,7 +752,7 @@ function SubtasksCardPanel({
   panelRef: RefObject<HTMLDivElement | null>;
   task: SerializedTask;
 }) {
-  const { showToast } = useToast();
+  const showRemovalUndo = useRemovalUndo(onTaskUpdated);
   const [rows, setRows] = useState(() => rowsFromTask(task));
   const rowsRef = useRef(rows);
   const { setRowRef, prepareMove, cancelAnimations } = useSubtaskMoveAnimation();
@@ -1006,14 +1040,14 @@ function SubtasksCardPanel({
 
   const commitSubtaskMutation = useCallback(async ({
     applyOptimistic,
-    onSuccessMessage,
+    onSuccess,
     rollback,
     request,
     rowKeys = [],
     delayCompletionMove = false,
   }: {
     applyOptimistic: (currentRows: PanelSubtaskRow[]) => PanelSubtaskRow[];
-    onSuccessMessage?: string;
+    onSuccess?: () => void;
     rollback: (
       currentRows: PanelSubtaskRow[],
       previousRows: PanelSubtaskRow[],
@@ -1038,16 +1072,14 @@ function SubtasksCardPanel({
         }, SUBTASK_COMPLETION_MOVE_DELAY_MS);
       }
       applyServerTask(nextTask);
-      if (onSuccessMessage) {
-        showToast(onSuccessMessage);
-      }
+      onSuccess?.();
     } catch (err) {
       setRowsSafely((current) => rollback(current, previousRows));
       setError(err instanceof Error ? err.message : "Unable to save.");
     } finally {
       rowKeys.forEach((rowKey) => markPendingRow(rowKey, false));
     }
-  }, [applyServerTask, markPendingRow, mergeRowsWithServerTask, prepareMove, setRowsSafely, showToast]);
+  }, [applyServerTask, markPendingRow, mergeRowsWithServerTask, prepareMove, setRowsSafely]);
 
   const requireServerId = (row: PanelSubtaskRow, message: string) => {
     /* v8 ignore else */
@@ -1116,9 +1148,14 @@ function SubtasksCardPanel({
       return;
     }
 
+    const position = rowsRef.current.findIndex((item) => item.key === row.key);
     void commitSubtaskMutation({
       applyOptimistic: (current) => current.filter((r) => r.key !== row.key),
-      onSuccessMessage: "Subtask removed.",
+      onSuccess: () => showRemovalUndo(task.id, "subtasks", {
+        title: row.title,
+        isComplete: row.isComplete,
+        position,
+      }),
       rollback: (current, previous) => {
         const previousIndex = previous.findIndex((r) => r.key === row.key);
         const previousRow = previous[previousIndex];
@@ -2245,6 +2282,7 @@ function TaskDetailModal({
   onTaskUpdated: TaskUpdatedHandler;
 }) {
   const { showToast } = useToast();
+  const showRemovalUndo = useRemovalUndo(onTaskUpdated);
   const [title, setTitle] = useState(task?.title ?? "");
   const [priority, setPriority] = useState<ItemPriority>(task?.priority ?? "NONE");
   const [recurrence, setRecurrence] = useState<RecurrencePattern>(task?.recurrence ?? "NONE");
@@ -2373,6 +2411,8 @@ function TaskDetailModal({
   const removeChecklistItem = async (itemId: string) => {
     /* v8 ignore if */
     if (!task) return;
+    const position = task.checklist!.findIndex((item) => item.id === itemId);
+    const removed = task.checklist![position];
     setError(null);
     setSaving(true);
     try {
@@ -2382,6 +2422,11 @@ function TaskDetailModal({
         throw new Error(data.message ?? "Unable to remove checklist item.");
       }
       onTaskUpdated(data.task);
+      showRemovalUndo(task.id, "checklist", {
+        text: removed.text,
+        isComplete: removed.isComplete,
+        position,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to remove checklist item.");
     } finally {
@@ -3523,6 +3568,7 @@ export function BoardWorkspace({
               <BoardTitleActions
                 board={{
                   accentColor: board.accentColor,
+                  description: board.description,
                   iconKey: board.iconKey,
                   name: board.name,
                   slug: board.slug,

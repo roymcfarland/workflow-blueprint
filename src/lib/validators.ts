@@ -213,6 +213,8 @@ export const taskReorderSchema = z
   });
 
 export const subtaskCreateSchema = z.object({
+  isComplete: z.boolean().optional(),
+  position: z.number().int().min(0).optional(),
   title: z
     .string()
     .trim()
@@ -221,6 +223,8 @@ export const subtaskCreateSchema = z.object({
 });
 
 export const checklistCreateSchema = z.object({
+  isComplete: z.boolean().optional(),
+  position: z.number().int().min(0).optional(),
   text: z
     .string()
     .trim()

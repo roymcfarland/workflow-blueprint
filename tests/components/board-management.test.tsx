@@ -173,3 +173,37 @@ describe("BoardManagement", () => {
     expect(await screen.findByText("Board created.")).toBeDefined();
   });
 });
+
+describe("board create description", () => {
+  test.each([" Launch context ", "   ", ""])("sends only a nonempty trimmed description (%j)", async (description) => {
+    fetchMock.mockResolvedValueOnce(apiResponse({ ok: true }));
+    render(<BoardManagement />);
+    openCreateForm();
+    const field = screen.getByRole("textbox", { name: "Description (optional)" }) as HTMLTextAreaElement;
+    expect(field.tagName).toBe("TEXTAREA");
+    expect(field.maxLength).toBe(200);
+    fireEvent.change(screen.getByPlaceholderText("Board name"), { target: { value: "Launch" } });
+    fireEvent.change(field, { target: { value: description } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(navigationMock.refresh).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      name: "Launch", iconKey: "briefcase", ...(description.trim() ? { description: "Launch context" } : {}),
+    });
+  });
+
+  test("retains and allows clearing the description after a failed create", async () => {
+    fetchMock.mockResolvedValueOnce(apiResponse({ message: "Try again" }, 400)).mockResolvedValueOnce(apiResponse({ ok: true }));
+    render(<BoardManagement />);
+    openCreateForm();
+    fireEvent.change(screen.getByPlaceholderText("Board name"), { target: { value: "Launch" } });
+    const field = screen.getByRole("textbox", { name: "Description (optional)" }) as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: "Keep this draft" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    expect(await screen.findByText("Try again")).toBeDefined();
+    expect(field.value).toBe("Keep this draft");
+    fireEvent.change(field, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(navigationMock.refresh).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ name: "Launch", iconKey: "briefcase" });
+  });
+});
