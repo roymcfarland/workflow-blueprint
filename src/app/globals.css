@@ -491,3 +491,22 @@ a {
     transition-duration: 1ms !important;
   }
 }
+
+/* Keep fast navigations quiet; expose the loading status immediately to AT. */
+.route-loading {
+  opacity: 0;
+  animation: route-loading-appear 150ms ease-out 150ms forwards;
+}
+
+@keyframes route-loading-appear {
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .route-loading {
+    opacity: 1;
+    animation: none;
+  }
+}
