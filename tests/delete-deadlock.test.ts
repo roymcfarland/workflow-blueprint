@@ -40,21 +40,6 @@ function outcome<T>(promise: Promise<T>) {
   );
 }
 
-function errorShape(error: unknown) {
-  const details = error as {
-    constructor: { name: string };
-    message: string;
-    code?: string;
-    meta?: unknown;
-  };
-  return {
-    class: details.constructor.name,
-    message: details.message,
-    code: details.code,
-    meta: details.meta,
-  };
-}
-
 async function waitForDeletionBlock(deleter: string, updater: string) {
   const deadline = Date.now() + 5_000;
   while (Date.now() < deadline) {
@@ -77,9 +62,12 @@ describe("deletion deadlock recovery", () => {
 
   for (const parent of ["task", "board"] as const) {
     for (const victim of ["deletion", "updater"] as const) {
+      const victimNote = !canSetDeadlockTimeout && victim === "deletion"
+        ? "with a deadlock (victim not asserted)"
+        : `with ${victim} as the deadlock victim`;
       const permissionNote = victim === "updater" ? " (requires permission to SET deadlock_timeout)" : "";
       test.skipIf(victim === "updater" && !canSetDeadlockTimeout)(
-        `retries ${parent} deletion with ${victim} as the deadlock victim${permissionNote}`, async () => {
+        `retries ${parent} deletion ${victimNote}${permissionNote}`, async () => {
         const user = await createTestUser();
         const board = await createTestBoard(user.id);
         const task = await prisma.task.create({
@@ -96,19 +84,19 @@ describe("deletion deadlock recovery", () => {
         });
         const updaterName = `updater-${randomUUID()}`;
         const deleterName = `deleter-${randomUUID()}`;
-        // Deletion starts waiting first, so its detector fires first with equal
-        // default timeouts. Only forcing an updater victim needs privileged GUCs.
-        const makeClient = (name: string, isVictim: boolean) => new PrismaClient({
+        // PostgreSQL checks once per lock wait. Allow time to form the cycle for
+        // deletion (5s vs 30s); the updater's wait closes the cycle (1s vs 1h).
+        const makeClient = (name: string, deadlockTimeout: string) => new PrismaClient({
           adapter: new PrismaPg({
             connectionString: process.env.DATABASE_URL,
             connectionTimeoutMillis: 5_000,
-            options: `-c application_name=${name}${victim === "updater"
-              ? ` -c deadlock_timeout=${isVictim ? "1s" : "1h"}` : ""}`,
+            options: `-c application_name=${name}${canSetDeadlockTimeout
+              ? ` -c deadlock_timeout=${deadlockTimeout}` : ""}`,
           }),
           transactionOptions: { timeout: 20_000 },
         });
-        const updaterBase = makeClient(updaterName, victim === "updater");
-        const deleterBase = makeClient(deleterName, victim === "deletion");
+        const updaterBase = makeClient(updaterName, victim === "deletion" ? "30s" : "1s");
+        const deleterBase = makeClient(deleterName, victim === "deletion" ? "5s" : "1h");
         const locked = Promise.withResolvers<void>();
         const resume = Promise.withResolvers<void>();
         const errors: Array<{ side: string; error: unknown }> = [];
@@ -185,18 +173,18 @@ describe("deletion deadlock recovery", () => {
           await waitForDeletionBlock(deleterName, updaterName);
           resume.resolve();
           const [deleted, updated] = await Promise.all([deletion, update]);
-          console.info("deadlock outcomes", JSON.stringify({
-            parent, victim, errors: errors.map(({ side, error }) => ({ side, ...errorShape(error) })),
-            deleted: deleted.status === "rejected" ? errorShape(deleted.reason) : deleted.status,
-            updated: updated.status === "rejected" ? errorShape(updated.reason) : updated.status,
-          }));
           expect(errors).toHaveLength(1);
-          expect(errors[0].side).toBe(victim);
+          if (canSetDeadlockTimeout) {
+            const message = victim === "deletion"
+              ? "The updater must start waiting before deletion's single 5s deadlock check."
+              : "The updater's 1s deadlock check must select the updater.";
+            expect(errors[0].side, message).toBe(victim);
+          }
           expect(errors[0].error).toBeInstanceOf(Prisma.PrismaClientKnownRequestError);
           expect(errors[0].error).toMatchObject({
             code: "P2034",
             meta: {
-              modelName: victim === "updater" ? "Subtask" : parent === "task" ? "Task" : "Board",
+              modelName: errors[0].side === "updater" ? "Subtask" : parent === "task" ? "Task" : "Board",
               driverAdapterError: {
                 name: "DriverAdapterError",
                 cause: {
