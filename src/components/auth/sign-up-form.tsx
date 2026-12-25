@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch, isRequestFailure } from "@/lib/client-fetch";
+
 import Link from "next/link";
 import { Eye, EyeOff, Lock, Mail, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -44,13 +46,20 @@ export function SignUpForm({ expiresAt, inviteToken, invitedEmail }: SignUpFormP
     setMessage(null);
 
     startTransition(async () => {
-      const response = await fetch("/api/auth/sign-up", {
-        body: JSON.stringify(values),
-        headers: {
-          "Content-Type": "application/json",
-        },
-        method: "POST",
-      });
+      let response: Response;
+      try {
+        response = await appFetch("/api/auth/sign-up", {
+          body: JSON.stringify(values),
+          headers: {
+            "Content-Type": "application/json",
+          },
+          method: "POST",
+        }, { signedOutOn401: false });
+      } catch (error) {
+        if (!isRequestFailure(error)) throw error;
+        setMessage(error.message);
+        return;
+      }
 
       const body = (await response.json()) as { message?: string };
 

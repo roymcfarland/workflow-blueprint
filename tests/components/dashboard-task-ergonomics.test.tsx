@@ -208,3 +208,18 @@ test("dashboard Undo PATCH restores IN_PROGRESS", async () => {
   expect(fetchMock.mock.calls[1][1].method).toBe("PATCH");
   expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ status: "IN_PROGRESS" });
 });
+
+test.each(["offline", "signed-out", "other"])("dashboard Undo preserves the fallback except for recognized %s request failures", async (kind) => {
+  const { OFFLINE_MESSAGE, SIGNED_OUT_MESSAGE } = await import("@/lib/client-fetch");
+  render(<ToastProvider><DashboardOverview data={dashboardSnapshot()} /></ToastProvider>);
+  fetchMock.mockResolvedValueOnce(apiResponse({}));
+  fireEvent.click(screen.getByRole("button", { name: "Mark Draft launch checklist done" }));
+  await screen.findByRole("button", { name: "Undo" });
+  if (kind === "signed-out") fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
+  else fetchMock.mockRejectedValueOnce(kind === "offline" ? new TypeError("Failed to fetch") : new Error(OFFLINE_MESSAGE));
+  fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain(kind === "offline" ? OFFLINE_MESSAGE : kind === "signed-out" ? SIGNED_OUT_MESSAGE : "Unable to undo status change.");
+  expect(screen.queryByText("Failed to fetch")).toBeNull();
+  expect(screen.queryByRole("link", { name: /Draft launch checklist/ })).toBeNull();
+});

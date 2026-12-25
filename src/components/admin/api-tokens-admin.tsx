@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch, isRequestFailure } from "@/lib/client-fetch";
+
 import { Copy, KeyRound, XCircle } from "lucide-react";
 import type { FormEvent } from "react";
 import { useState, useTransition } from "react";
@@ -100,7 +102,14 @@ export function ApiTokensAdmin({ initialApiTokens }: ApiTokensAdminProps) {
   const [isPending, startTransition] = useTransition();
 
   const refreshApiTokens = async () => {
-    const response = await fetch("/api/admin/api-tokens");
+    let response: Response;
+    try {
+      response = await appFetch("/api/admin/api-tokens");
+    } catch (error) {
+      if (!isRequestFailure(error)) throw error;
+      setMessage(error.message);
+      return;
+    }
     const body = (await response.json()) as ApiTokenListResponse;
 
     if (!response.ok || !body.apiTokens) {
@@ -132,17 +141,24 @@ export function ApiTokensAdmin({ initialApiTokens }: ApiTokensAdminProps) {
     setCreatedToken(null);
 
     startTransition(async () => {
-      const response = await fetch("/api/admin/api-tokens", {
-        body: JSON.stringify({
-          label: trimmedLabel,
-          scopes,
-          ...(expiresInDays ? { expiresInDays: Number(expiresInDays) } : {}),
-        }),
-        headers: {
-          "Content-Type": "application/json",
-        },
-        method: "POST",
-      });
+      let response: Response;
+      try {
+        response = await appFetch("/api/admin/api-tokens", {
+          body: JSON.stringify({
+            label: trimmedLabel,
+            scopes,
+            ...(expiresInDays ? { expiresInDays: Number(expiresInDays) } : {}),
+          }),
+          headers: {
+            "Content-Type": "application/json",
+          },
+          method: "POST",
+        });
+      } catch (error) {
+        if (!isRequestFailure(error)) throw error;
+        setMessage(error.message);
+        return;
+      }
       const body = (await response.json()) as ApiTokenCreateResponse;
 
       if (!response.ok || !body.token) {
@@ -176,9 +192,16 @@ export function ApiTokensAdmin({ initialApiTokens }: ApiTokensAdminProps) {
     setMessage(null);
 
     startTransition(async () => {
-      const response = await fetch(`/api/admin/api-tokens/${apiTokenId}/revoke`, {
-        method: "POST",
-      });
+      let response: Response;
+      try {
+        response = await appFetch(`/api/admin/api-tokens/${apiTokenId}/revoke`, {
+          method: "POST",
+        });
+      } catch (error) {
+        if (!isRequestFailure(error)) throw error;
+        setMessage(error.message);
+        return;
+      }
       const body = (await response.json()) as ApiMessage;
 
       if (!response.ok) {

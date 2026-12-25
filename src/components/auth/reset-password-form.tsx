@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch, isRequestFailure } from "@/lib/client-fetch";
+
 import { Eye, EyeOff, Lock } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -32,13 +34,20 @@ export function ResetPasswordForm({ token }: { token: string }) {
     setMessage(null);
 
     startTransition(async () => {
-      const response = await fetch("/api/auth/reset-password", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(values),
-      });
+      let response: Response;
+      try {
+        response = await appFetch("/api/auth/reset-password", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(values),
+        }, { signedOutOn401: false });
+      } catch (error) {
+        if (!isRequestFailure(error)) throw error;
+        setMessage(error.message);
+        return;
+      }
       const body = (await response.json()) as { message?: string };
 
       if (!response.ok) {

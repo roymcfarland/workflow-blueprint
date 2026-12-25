@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch, isRequestFailure } from "@/lib/client-fetch";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type Dispatch, type SetStateAction, type KeyboardEvent, type ReactNode } from "react";
@@ -307,7 +309,7 @@ function useDoneUndo() {
       onAction: () => {
         void (async () => {
           try {
-            const response = await fetch(`/api/tasks/${task.id}`, {
+            const response = await appFetch(`/api/tasks/${task.id}`, {
               method: "PATCH",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ status: task.status }),
@@ -320,8 +322,8 @@ function useDoneUndo() {
               setRestoredStaleTasks((current) => [...current, task]);
             }
             router.refresh();
-          } catch {
-            showToast("Unable to undo status change.", "error");
+          } catch (error) {
+            showToast(isRequestFailure(error) ? error.message : "Unable to undo status change.", "error");
           }
         })();
       },
@@ -372,7 +374,7 @@ function InProgressPanel({
     setError(null);
 
     try {
-      const response = await fetch("/api/dashboard/in-progress/reorder", {
+      const response = await appFetch("/api/dashboard/in-progress/reorder", {
         body: JSON.stringify({ taskIds: next.map((task) => task.id) }),
         headers: { "Content-Type": "application/json" },
         method: "POST",
@@ -413,7 +415,7 @@ function InProgressPanel({
     setError(null);
 
     try {
-      const response = await fetch(`/api/tasks/${taskId}/done`, {
+      const response = await appFetch(`/api/tasks/${taskId}/done`, {
         headers: { "Content-Type": "application/json" },
         method: "POST",
       });
@@ -548,7 +550,7 @@ function SortableInProgressRow({
     setSubtaskError(null);
 
     try {
-      const response = await fetch(`/api/subtasks/${subtaskId}`, {
+      const response = await appFetch(`/api/subtasks/${subtaskId}`, {
         body: JSON.stringify({ isComplete }),
         headers: { "Content-Type": "application/json" },
         method: "PATCH",
@@ -588,7 +590,7 @@ function SortableInProgressRow({
     setSubtaskError(null);
 
     try {
-      const response = await fetch(`/api/subtasks/${subtaskId}`, {
+      const response = await appFetch(`/api/subtasks/${subtaskId}`, {
         body: JSON.stringify({ title }),
         headers: { "Content-Type": "application/json" },
         method: "PATCH",
@@ -616,7 +618,7 @@ function SortableInProgressRow({
     setSubtaskPending(true);
     setSubtaskError(null);
     try {
-      const response = await fetch(`/api/subtasks/${subtaskId}`, { method: "DELETE" });
+      const response = await appFetch(`/api/subtasks/${subtaskId}`, { method: "DELETE" });
       if (!response.ok) {
         throw new Error("Unable to delete the subtask.");
       }
@@ -637,7 +639,7 @@ function SortableInProgressRow({
     setSubtaskPending(true);
     setSubtaskError(null);
     try {
-      const response = await fetch(`/api/tasks/${task.id}/subtasks/reorder`, {
+      const response = await appFetch(`/api/tasks/${task.id}/subtasks/reorder`, {
         body: JSON.stringify({ subtaskIds: next.map((s) => s.id) }),
         headers: { "Content-Type": "application/json" },
         method: "POST",
@@ -1222,7 +1224,7 @@ function NeedsAttentionPanel({
     setError(null);
 
     try {
-      const response = await fetch(`/api/tasks/${taskId}/done`, {
+      const response = await appFetch(`/api/tasks/${taskId}/done`, {
         headers: { "Content-Type": "application/json" },
         method: "POST",
       });
@@ -1313,7 +1315,7 @@ function OverdueDueSoonPanel({
     setError(null);
 
     try {
-      const response = await fetch(`/api/tasks/${taskId}/done`, {
+      const response = await appFetch(`/api/tasks/${taskId}/done`, {
         headers: { "Content-Type": "application/json" },
         method: "POST",
       });

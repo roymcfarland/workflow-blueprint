@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch, isRequestFailure } from "@/lib/client-fetch";
+
 import { useRouter } from "next/navigation";
 import { Pencil, Trash2, X } from "lucide-react";
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
@@ -115,11 +117,18 @@ function EditBoardModalContent({
     setError(null);
 
     startTransition(async () => {
-      const response = await fetch(`/api/boards/manage/${board.slug}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, iconKey, ...(accentColor ? { accentColor } : {}) }),
-      });
+      let response: Response;
+      try {
+        response = await appFetch(`/api/boards/manage/${board.slug}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, iconKey, ...(accentColor ? { accentColor } : {}) }),
+        });
+      } catch (error) {
+        if (!isRequestFailure(error)) throw error;
+        setError(error.message);
+        return;
+      }
 
       const data = await response.json();
 
@@ -215,9 +224,16 @@ function DeleteBoardModalContent({
     setError(null);
 
     startTransition(async () => {
-      const response = await fetch(`/api/boards/manage/${board.slug}`, {
-        method: "DELETE",
-      });
+      let response: Response;
+      try {
+        response = await appFetch(`/api/boards/manage/${board.slug}`, {
+          method: "DELETE",
+        });
+      } catch (error) {
+        if (!isRequestFailure(error)) throw error;
+        setError(error.message);
+        return;
+      }
 
       if (!response.ok) {
         const data = await response.json();
