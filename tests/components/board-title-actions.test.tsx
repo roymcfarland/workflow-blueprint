@@ -98,6 +98,7 @@ describe("BoardTitleActions", () => {
     expect(request.method).toBe("PATCH");
     expect(request.headers).toEqual({ "Content-Type": "application/json" });
     expect(JSON.parse(request.body as string)).toEqual({
+      description: "",
       iconKey: "briefcase",
       name: "Launch Plan Updated",
     });
@@ -165,6 +166,7 @@ describe("BoardTitleActions", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     const [, request] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(JSON.parse(request.body as string)).toEqual({
+      description: "",
       accentColor: accentColor.getAttribute("title"),
       iconKey: "calendar",
       name: "Launch Plan",
@@ -270,5 +272,32 @@ describe("BoardTitleActions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete Board" }));
 
     expect(await screen.findByText("Board deleted.")).toBeDefined();
+  });
+});
+
+describe("board edit description", () => {
+  test.each(["Updated context", ""])("starts with the current description and sends the edited value (%j)", async (description) => {
+    fetchMock.mockResolvedValueOnce(apiResponse({ ok: true }));
+    render(<BoardTitleActions board={{ ...board, description: "Existing context" }} />);
+    openEditDialog();
+    const field = screen.getByRole("textbox", { name: "Description (optional)" }) as HTMLTextAreaElement;
+    expect(field.tagName).toBe("TEXTAREA");
+    expect(field.maxLength).toBe(200);
+    expect(field.value).toBe("Existing context");
+    fireEvent.change(field, { target: { value: description } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(navigationMock.refresh).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ name: board.name, iconKey: board.iconKey, description });
+  });
+
+  test("retains the edited description after a failed save", async () => {
+    fetchMock.mockResolvedValueOnce(apiResponse({ message: "Try again" }, 400));
+    render(<BoardTitleActions board={{ ...board, description: "Existing context" }} />);
+    openEditDialog();
+    const field = screen.getByRole("textbox", { name: "Description (optional)" }) as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: "Keep this draft" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Try again")).toBeDefined();
+    expect(field.value).toBe("Keep this draft");
   });
 });

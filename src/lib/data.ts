@@ -1254,15 +1254,34 @@ export async function createSubtaskForUser(
           -1,
         ) + 1;
 
-      await tx.subtask.create({
+      const created = await tx.subtask.create({
         data: {
           id: randomUUID(),
           taskId: task.id,
           title: input.title,
-          isComplete: false,
+          isComplete: input.isComplete ?? false,
           sortOrder,
         },
       });
+
+      if (input.position !== undefined) {
+        // Plain creates retain append behavior, so existing siblings may need regrouping.
+        const siblings = [...task.subtasks].sort((a, b) =>
+          Number(a.isComplete) - Number(b.isComplete) || a.sortOrder - b.sortOrder,
+        );
+        let position = Math.min(input.position, siblings.length);
+        const activeCount = siblings.filter((item) => !item.isComplete).length;
+        position = created.isComplete
+          ? Math.max(activeCount, position)
+          : Math.min(activeCount, position);
+        siblings.splice(position, 0, created);
+        for (const [index, sibling] of siblings.entries()) {
+          await tx.subtask.update({
+            where: { id: sibling.id },
+            data: { sortOrder: index },
+          });
+        }
+      }
 
       const parentTask = await tx.task.findUnique({
         where: {
@@ -1372,15 +1391,27 @@ export async function createChecklistItemForTask(
           -1,
         ) + 1;
 
-      await tx.checklistItem.create({
+      const created = await tx.checklistItem.create({
         data: {
           id: randomUUID(),
           taskId: task.id,
           text: input.text,
-          isComplete: false,
+          isComplete: input.isComplete ?? false,
           sortOrder,
         },
       });
+
+      if (input.position !== undefined) {
+        const siblings = [...task.checklist].sort((a, b) => a.sortOrder - b.sortOrder);
+        const position = Math.min(input.position, siblings.length);
+        siblings.splice(position, 0, created);
+        for (const [index, sibling] of siblings.entries()) {
+          await tx.checklistItem.update({
+            where: { id: sibling.id },
+            data: { sortOrder: index },
+          });
+        }
+      }
 
       const parentTask = await tx.task.findUnique({
         where: {

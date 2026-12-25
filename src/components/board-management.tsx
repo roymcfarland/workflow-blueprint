@@ -9,6 +9,7 @@ import { useState, useTransition } from "react";
 import { BoardIcon } from "@/components/board-icon";
 import { BlueprintButton } from "@/components/blueprint/button";
 import { BlueprintInput } from "@/components/blueprint/input";
+import { BlueprintTextarea } from "@/components/blueprint/textarea";
 import { useToast } from "@/components/providers/toast-provider";
 import { availableBoardIcons, boardAccentPalette } from "@/lib/domain";
 import { cn } from "@/lib/utils";
@@ -21,6 +22,7 @@ type CreateBoardFormProps = {
 function CreateBoardForm({ onClose, onCreated }: CreateBoardFormProps) {
   const { showToast } = useToast();
   const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
   const [iconKey, setIconKey] = useState("briefcase");
   const [accentColor, setAccentColor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +38,7 @@ function CreateBoardForm({ onClose, onCreated }: CreateBoardFormProps) {
         response = await appFetch("/api/boards/manage", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, iconKey, ...(accentColor ? { accentColor } : {}) }),
+          body: JSON.stringify({ name, iconKey, ...(description.trim() ? { description: description.trim() } : {}), ...(accentColor ? { accentColor } : {}) }),
         });
       } catch (error) {
         if (!isRequestFailure(error)) throw error;
@@ -64,6 +66,12 @@ function CreateBoardForm({ onClose, onCreated }: CreateBoardFormProps) {
         onChange={(event) => setName(event.target.value)}
         placeholder="Board name"
         value={name}
+      />
+      <BlueprintTextarea
+        aria-label="Description (optional)"
+        maxLength={200}
+        onChange={(event) => setDescription(event.target.value)}
+        value={description}
       />
       <div className="flex max-h-44 flex-wrap gap-1.5 overflow-y-auto pr-1">
         {availableBoardIcons.map((icon) => (

@@ -495,6 +495,7 @@ function SortableInProgressRow({
   onDone: (taskId: string) => void;
 }) {
   const router = useRouter();
+  const { showToast } = useToast();
   const {
     attributes,
     listeners,
@@ -614,6 +615,8 @@ function SortableInProgressRow({
 
   async function deleteSubtask(subtaskId: string) {
     const previous = subtasks;
+    const position = previous.findIndex((item) => item.id === subtaskId);
+    const removed = previous[position];
     setSubtasks((current) => current.filter((s) => s.id !== subtaskId));
     setSubtaskPending(true);
     setSubtaskError(null);
@@ -624,6 +627,34 @@ function SortableInProgressRow({
       }
       latestServerSubtasksRef.current = latestServerSubtasksRef.current.filter((subtask) => subtask.id !== subtaskId);
       router.refresh();
+      showToast("Subtask removed.", "success", {
+        label: "Undo",
+        onAction: () => {
+          void (async () => {
+            const fallback = "Unable to restore the subtask.";
+            try {
+              const response = await appFetch(`/api/tasks/${task.id}/subtasks`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ title: removed.title, isComplete: removed.isComplete, position }),
+              });
+              const result = await response.json().catch(() => null) as {
+                message?: string;
+                task?: { subtasks: DashboardTaskSummary["subtasks"] };
+              } | null;
+              if (!response.ok || !result?.task) {
+                showToast(result?.message ?? fallback, "error");
+                return;
+              }
+              latestServerSubtasksRef.current = result.task.subtasks;
+              setSubtasks(result.task.subtasks);
+              router.refresh();
+            } catch (error) {
+              showToast(isRequestFailure(error) ? error.message : fallback, "error");
+            }
+          })();
+        },
+      });
     } catch (err) {
       setSubtasks(previous);
       /* v8 ignore next */

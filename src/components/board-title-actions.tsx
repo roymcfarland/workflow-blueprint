@@ -10,11 +10,13 @@ import { BoardIcon } from "@/components/board-icon";
 import { BlueprintButton } from "@/components/blueprint/button";
 import { BlueprintDialog } from "@/components/blueprint/dialog";
 import { BlueprintInput } from "@/components/blueprint/input";
+import { BlueprintTextarea } from "@/components/blueprint/textarea";
 import { useToast } from "@/components/providers/toast-provider";
 import { availableBoardIcons, boardAccentPalette } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 
 type BoardSummary = {
+  description?: string | null;
   accentColor?: string | null;
   iconKey: string;
   name: string;
@@ -107,6 +109,7 @@ function EditBoardModalContent({
   const router = useRouter();
   const { showToast } = useToast();
   const [name, setName] = useState(board.name);
+  const [description, setDescription] = useState(board.description ?? "");
   const [iconKey, setIconKey] = useState(board.iconKey);
   const [accentColor, setAccentColor] = useState<string | null>(board.accentColor ?? null);
   const [error, setError] = useState<string | null>(null);
@@ -122,7 +125,7 @@ function EditBoardModalContent({
         response = await appFetch(`/api/boards/manage/${board.slug}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, iconKey, ...(accentColor ? { accentColor } : {}) }),
+          body: JSON.stringify({ name, iconKey, description, ...(accentColor ? { accentColor } : {}) }),
         });
       } catch (error) {
         if (!isRequestFailure(error)) throw error;
@@ -157,6 +160,12 @@ function EditBoardModalContent({
         onChange={(event) => setName(event.target.value)}
         placeholder="Board name"
         value={name}
+      />
+      <BlueprintTextarea
+        aria-label="Description (optional)"
+        maxLength={200}
+        onChange={(event) => setDescription(event.target.value)}
+        value={description}
       />
       <div className="flex max-h-44 flex-wrap gap-1.5 overflow-y-auto pr-1">
         {availableBoardIcons.map((icon) => (
