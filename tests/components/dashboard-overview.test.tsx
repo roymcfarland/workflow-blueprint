@@ -1497,4 +1497,34 @@ describe("DashboardOverview section reordering", () => {
       ...DASHBOARD_SECTION_ORDER_DEFAULT.slice(2),
     ]);
   });
+
+
+});
+
+
+describe("DashboardOverview request failure messages", () => {
+  beforeEach(() => {
+    fetchMock = vi.fn();
+    navigationMock.refresh.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+test.each(["offline", "signed-out"])("dashboard subtask %s shows a plain message and restores the optimistic toggle", async (kind) => {
+  const { OFFLINE_MESSAGE, SIGNED_OUT_MESSAGE } = await import("@/lib/client-fetch");
+  if (kind === "offline") fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  else fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
+  renderExpandedSubtasks([{ id: "subtask-brief", isComplete: false, title: "Draft intro copy" }]);
+  fireEvent.click(screen.getByRole("button", { name: "Mark subtask complete" }));
+  expect(screen.getByRole("button", { name: "Mark subtask incomplete" }).getAttribute("aria-pressed")).toBe("true");
+  expect(await screen.findByText(kind === "offline" ? OFFLINE_MESSAGE : SIGNED_OUT_MESSAGE)).toBeTruthy();
+  expect(screen.queryByText("Failed to fetch")).toBeNull();
+  const toggle = screen.getByRole("button", { name: "Mark subtask complete" });
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  expect((toggle as HTMLButtonElement).disabled).toBe(false);
+  expect(navigationMock.refresh).not.toHaveBeenCalled();
+});
 });

@@ -1591,3 +1591,24 @@ describe("BoardWorkspace subtask panel granular API", () => {
     expect(screen.getByRole("dialog", { name: "Details for Visible task" })).toBeDefined();
   });
 });
+
+test.each(["offline", "signed-out"])("subtask request %s shows a plain message and rolls back the optimistic toggle", async (kind) => {
+  const { OFFLINE_MESSAGE, SIGNED_OUT_MESSAGE } = await import("@/lib/client-fetch");
+  let reject!: (error: unknown) => void;
+  let resolve!: (response: Response) => void;
+  fetchMock.mockReturnValueOnce(new Promise<Response>((res, rej) => { resolve = res; reject = rej; }));
+  render(<BoardWorkspace board={boardSnapshot(task())} />);
+  openSubtasksPanel();
+  fireEvent.click(screen.getByRole("button", { name: "Mark subtask complete" }));
+  expect(screen.getByRole("button", { name: "Mark subtask incomplete" }).getAttribute("aria-pressed")).toBe("true");
+  await act(async () => {
+    if (kind === "offline") reject(new TypeError("Failed to fetch"));
+    else resolve(new Response(null, { status: 401 }));
+  });
+  expect(await screen.findByText(kind === "offline" ? OFFLINE_MESSAGE : SIGNED_OUT_MESSAGE)).toBeTruthy();
+  expect(screen.queryByText("Failed to fetch")).toBeNull();
+  const toggle = screen.getByRole("button", { name: "Mark subtask complete" });
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  expect((toggle as HTMLButtonElement).disabled).toBe(false);
+  expect(screen.getByDisplayValue("Draft outline")).toBeTruthy();
+});

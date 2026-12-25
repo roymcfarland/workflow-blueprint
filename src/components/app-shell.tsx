@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch, isRequestFailure } from "@/lib/client-fetch";
+
 import Link from "next/link";
 import type { UserRole } from "@/generated/prisma/client";
 import { usePathname, useRouter } from "next/navigation";
@@ -348,13 +350,22 @@ export function AppShell({ boards, children, user }: AppShellProps) {
     setTheme(nextTheme);
 
     startTransition(async () => {
-      const response = await fetch("/api/theme", {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ themePreference: nextTheme }),
-      });
+      let response: Response;
+      try {
+        response = await appFetch("/api/theme", {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ themePreference: nextTheme }),
+        });
+      } catch (error) {
+        if (!isRequestFailure(error)) throw error;
+        setThemePreference(previousTheme);
+        setTheme(previousTheme);
+        setBoardReorderError(error.message);
+        return;
+      }
 
       if (!response.ok) {
         setThemePreference(previousTheme);
@@ -365,9 +376,15 @@ export function AppShell({ boards, children, user }: AppShellProps) {
 
   const handleLogout = () => {
     startTransition(async () => {
-      await fetch("/api/auth/sign-out", {
-        method: "POST",
-      });
+      try {
+        await appFetch("/api/auth/sign-out", {
+          method: "POST",
+        });
+      } catch (error) {
+        if (!isRequestFailure(error)) throw error;
+        setBoardReorderError(error.message);
+        return;
+      }
       router.push("/");
       router.refresh();
     });
@@ -387,7 +404,7 @@ export function AppShell({ boards, children, user }: AppShellProps) {
     setBoardReorderError(null);
 
     try {
-      const response = await fetch("/api/boards/reorder", {
+      const response = await appFetch("/api/boards/reorder", {
         body: JSON.stringify({ boardSlugs: next.map((board) => board.slug) }),
         headers: { "Content-Type": "application/json" },
         method: "POST",

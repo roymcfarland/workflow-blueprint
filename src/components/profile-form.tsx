@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch, isRequestFailure } from "@/lib/client-fetch";
+
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { useForm } from "react-hook-form";
@@ -53,13 +55,21 @@ export function ProfileForm({ user }: ProfileFormProps) {
     setSaveMessage(null);
 
     startTransition(async () => {
-      const response = await fetch("/api/profile", {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(values),
-      });
+      let response: Response;
+      try {
+        response = await appFetch("/api/profile", {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(values),
+        });
+      } catch (error) {
+        if (!isRequestFailure(error)) throw error;
+        setSaveStatus("error");
+        setSaveMessage(error.message);
+        return;
+      }
       const body = (await response.json()) as { message?: string };
 
       if (!response.ok) {

@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch } from "@/lib/client-fetch";
+
 import {
   closestCenter,
   DndContext,
@@ -984,7 +986,7 @@ function SubtasksCardPanel({
     method: "DELETE" | "PATCH" | "POST";
     url: string;
   }) => {
-    const response = await fetch(url, {
+    const response = await appFetch(url, {
       body: body === undefined ? undefined : JSON.stringify(body),
       headers: body === undefined ? undefined : { "Content-Type": "application/json" },
       method,
@@ -2284,7 +2286,7 @@ function TaskDetailModal({
     setError(null);
     setSaving(true);
     try {
-      const response = await fetch(`/api/tasks/${task.id}/labels`, {
+      const response = await appFetch(`/api/tasks/${task.id}/labels`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text, color: labelColor }),
@@ -2308,7 +2310,7 @@ function TaskDetailModal({
     setError(null);
     setSaving(true);
     try {
-      const response = await fetch(`/api/labels/${labelId}`, { method: "DELETE" });
+      const response = await appFetch(`/api/labels/${labelId}`, { method: "DELETE" });
       const data = (await response.json()) as { message?: string; task?: SerializedTask };
       if (!response.ok || !data.task) {
         throw new Error(data.message ?? "Unable to remove label.");
@@ -2327,7 +2329,7 @@ function TaskDetailModal({
     setError(null);
     setSaving(true);
     try {
-      const response = await fetch(`/api/tasks/${task.id}/checklist`, {
+      const response = await appFetch(`/api/tasks/${task.id}/checklist`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text }),
@@ -2351,7 +2353,7 @@ function TaskDetailModal({
     setError(null);
     setSaving(true);
     try {
-      const response = await fetch(`/api/checklist/${itemId}`, {
+      const response = await appFetch(`/api/checklist/${itemId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isComplete }),
@@ -2374,7 +2376,7 @@ function TaskDetailModal({
     setError(null);
     setSaving(true);
     try {
-      const response = await fetch(`/api/checklist/${itemId}`, { method: "DELETE" });
+      const response = await appFetch(`/api/checklist/${itemId}`, { method: "DELETE" });
       const data = (await response.json()) as { message?: string; task?: SerializedTask };
       if (!response.ok || !data.task) {
         throw new Error(data.message ?? "Unable to remove checklist item.");
@@ -2393,7 +2395,7 @@ function TaskDetailModal({
     setError(null);
     setUploading(true);
     try {
-      const urlResponse = await fetch(`/api/tasks/${task.id}/attachments/upload-url`, {
+      const urlResponse = await appFetch(`/api/tasks/${task.id}/attachments/upload-url`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ fileName: file.name, contentType: file.type, size: file.size }),
@@ -2410,7 +2412,7 @@ function TaskDetailModal({
         throw new Error("Unable to start the upload.");
       }
 
-      const uploadResponse = await fetch(urlData.uploadUrl, {
+      const uploadResponse = await appFetch(urlData.uploadUrl, {
         method: "PUT",
         headers: { "Content-Type": file.type || "application/octet-stream" },
         body: file,
@@ -2419,7 +2421,7 @@ function TaskDetailModal({
         throw new Error("The file upload failed.");
       }
 
-      const recordResponse = await fetch(`/api/tasks/${task.id}/attachments`, {
+      const recordResponse = await appFetch(`/api/tasks/${task.id}/attachments`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -2448,7 +2450,7 @@ function TaskDetailModal({
   const downloadAttachment = async (attachmentId: string) => {
     setError(null);
     try {
-      const response = await fetch(`/api/attachments/${attachmentId}`);
+      const response = await appFetch(`/api/attachments/${attachmentId}`);
       const data = (await response.json()) as { message?: string; url?: string };
       if (!response.ok || !data.url) {
         throw new Error(data.message ?? "Unable to download the attachment.");
@@ -2465,7 +2467,7 @@ function TaskDetailModal({
     setError(null);
     setUploading(true);
     try {
-      const response = await fetch(`/api/attachments/${attachmentId}`, { method: "DELETE" });
+      const response = await appFetch(`/api/attachments/${attachmentId}`, { method: "DELETE" });
       const data = (await response.json()) as { message?: string; task?: SerializedTask };
       if (!response.ok || !data.task) {
         throw new Error(data.message ?? "Unable to remove the attachment.");
@@ -2975,7 +2977,7 @@ export function BoardWorkspace({
       noteAbortRef.current?.abort();
       flushingNoteRef.current = content;
       // No abort signal: this request must survive the autosave cleanup and navigation.
-      void fetch(`/api/boards/${board.slug}/note`, {
+      void appFetch(`/api/boards/${board.slug}/note`, {
         body: JSON.stringify({ content }),
         headers: { "Content-Type": "application/json" },
         method: "PATCH",
@@ -3064,7 +3066,7 @@ export function BoardWorkspace({
 
     noteTimerRef.current = setTimeout(async () => {
       try {
-        const response = await fetch(`/api/boards/${board.slug}/note`, {
+        const response = await appFetch(`/api/boards/${board.slug}/note`, {
           body: JSON.stringify({ content }),
           headers: {
             "Content-Type": "application/json",
@@ -3139,7 +3141,7 @@ export function BoardWorkspace({
         return;
       }
 
-      const response = await fetch("/api/tasks/reorder", {
+      const response = await appFetch("/api/tasks/reorder", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -3187,7 +3189,7 @@ export function BoardWorkspace({
       sortOrder: current.filter((item) => item.status === "DONE").length,
     }));
     try {
-      const response = await fetch(`/api/tasks/${task.id}/done`, { method: "POST" });
+      const response = await appFetch(`/api/tasks/${task.id}/done`, { method: "POST" });
       const body = await response.json() as { task?: Partial<SerializedTask>; message?: string };
       if (!response.ok || !body.task) {
         throw new Error(formatApiFailure(response, body.message, "Unable to mark the task done."));
@@ -3207,7 +3209,7 @@ export function BoardWorkspace({
     const previousStatus = tasksRef.current.find((task) => task.id === taskId)?.status;
     const endpoint = taskId ? `/api/tasks/${taskId}` : `/api/boards/${board.slug}/tasks`;
     const method = taskId ? "PATCH" : "POST";
-    const response = await fetch(endpoint, {
+    const response = await appFetch(endpoint, {
       method,
       headers: {
         "Content-Type": "application/json",
@@ -3265,7 +3267,7 @@ export function BoardWorkspace({
   }
 
   async function handleDeleteTask(taskId: string) {
-    const response = await fetch(`/api/tasks/${taskId}`, {
+    const response = await appFetch(`/api/tasks/${taskId}`, {
       method: "DELETE",
     });
     const body = (await response.json()) as { message?: string };

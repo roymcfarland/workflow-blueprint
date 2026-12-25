@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch, isRequestFailure } from "@/lib/client-fetch";
+
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
@@ -14,12 +16,19 @@ export function DemoButton() {
     setMessage(null);
 
     startTransition(async () => {
-      const response = await fetch("/api/auth/demo", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-      });
+      let response: Response;
+      try {
+        response = await appFetch("/api/auth/demo", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+        }, { signedOutOn401: false });
+      } catch (error) {
+        if (!isRequestFailure(error)) throw error;
+        setMessage(error.message);
+        return;
+      }
 
       const body = (await response.json().catch(() => ({}))) as { message?: string };
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch, isRequestFailure } from "@/lib/client-fetch";
+
 import Link from "next/link";
 import { Mail } from "lucide-react";
 import { useState, useTransition } from "react";
@@ -29,13 +31,20 @@ export function ForgotPasswordForm() {
     setMessage(null);
 
     startTransition(async () => {
-      const response = await fetch("/api/auth/forgot-password", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(values),
-      });
+      let response: Response;
+      try {
+        response = await appFetch("/api/auth/forgot-password", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(values),
+        }, { signedOutOn401: false });
+      } catch (error) {
+        if (!isRequestFailure(error)) throw error;
+        setMessage(error.message);
+        return;
+      }
       const body = (await response.json()) as { message?: string; previewLink?: string };
 
       setMessage(body.message ?? "If that account exists, a reset link has been prepared.");

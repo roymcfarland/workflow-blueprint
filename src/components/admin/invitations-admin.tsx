@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch, isRequestFailure } from "@/lib/client-fetch";
+
 import { Send, XCircle } from "lucide-react";
 import type { FormEvent } from "react";
 import { useState, useTransition } from "react";
@@ -59,7 +61,14 @@ export function InvitationsAdmin({ initialInvitations }: InvitationsAdminProps) 
   const [isPending, startTransition] = useTransition();
 
   const refreshInvitations = async () => {
-    const response = await fetch("/api/admin/invitations");
+    let response: Response;
+    try {
+      response = await appFetch("/api/admin/invitations");
+    } catch (error) {
+      if (!isRequestFailure(error)) throw error;
+      setMessage(error.message);
+      return;
+    }
     const body = (await response.json()) as InvitationListResponse;
 
     if (!response.ok || !body.invitations) {
@@ -76,13 +85,20 @@ export function InvitationsAdmin({ initialInvitations }: InvitationsAdminProps) 
     setPreviewInviteUrl(null);
 
     startTransition(async () => {
-      const response = await fetch("/api/admin/invitations", {
-        body: JSON.stringify({ email }),
-        headers: {
-          "Content-Type": "application/json",
-        },
-        method: "POST",
-      });
+      let response: Response;
+      try {
+        response = await appFetch("/api/admin/invitations", {
+          body: JSON.stringify({ email }),
+          headers: {
+            "Content-Type": "application/json",
+          },
+          method: "POST",
+        });
+      } catch (error) {
+        if (!isRequestFailure(error)) throw error;
+        setMessage(error.message);
+        return;
+      }
       const body = (await response.json()) as InvitationCreateResponse;
 
       if (!response.ok) {
@@ -103,9 +119,16 @@ export function InvitationsAdmin({ initialInvitations }: InvitationsAdminProps) 
     setPreviewInviteUrl(null);
 
     startTransition(async () => {
-      const response = await fetch(`/api/admin/invitations/${invitationId}/revoke`, {
-        method: "POST",
-      });
+      let response: Response;
+      try {
+        response = await appFetch(`/api/admin/invitations/${invitationId}/revoke`, {
+          method: "POST",
+        });
+      } catch (error) {
+        if (!isRequestFailure(error)) throw error;
+        setMessage(error.message);
+        return;
+      }
       const body = (await response.json()) as ApiMessage;
 
       if (!response.ok) {

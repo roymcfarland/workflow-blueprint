@@ -1,5 +1,7 @@
 "use client";
 
+import { appFetch, isRequestFailure } from "@/lib/client-fetch";
+
 import { useRouter } from "next/navigation";
 import { Plus, X } from "lucide-react";
 import { useState, useTransition } from "react";
@@ -29,11 +31,18 @@ function CreateBoardForm({ onClose, onCreated }: CreateBoardFormProps) {
     setError(null);
 
     startTransition(async () => {
-      const response = await fetch("/api/boards/manage", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, iconKey, ...(accentColor ? { accentColor } : {}) }),
-      });
+      let response: Response;
+      try {
+        response = await appFetch("/api/boards/manage", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, iconKey, ...(accentColor ? { accentColor } : {}) }),
+        });
+      } catch (error) {
+        if (!isRequestFailure(error)) throw error;
+        setError(error.message);
+        return;
+      }
 
       const data = await response.json();
 
