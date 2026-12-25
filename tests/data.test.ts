@@ -7,6 +7,7 @@ import {
 } from "@/generated/prisma/client";
 import { subDays } from "date-fns";
 import { createHash, randomUUID } from "node:crypto";
+import { Client } from "pg";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("@/lib/storage", () => ({
@@ -73,6 +74,7 @@ import {
   MAX_LABELS_PER_TASK,
   starterBoard,
 } from "@/lib/domain";
+import { preparePgConnection } from "@/lib/pg-tls";
 import { removeStorageObject } from "@/lib/storage";
 import { createTestBoard, createTestUser, resetDatabase } from "./helpers/database";
 
@@ -3642,10 +3644,57 @@ describe("src/lib/data.ts", () => {
       passwordHash: "concurrent-accept-password-hash",
     };
 
-    const outcomes = await Promise.all([
-      captureOutcome(() => createUserAccountWithInvitation(input)),
-      captureOutcome(() => createUserAccountWithInvitation(input)),
-    ]);
+    const blocker = new Client({
+      ...preparePgConnection(process.env.DATABASE_URL!),
+      application_name: `invitation-accept-blocker-${randomUUID()}`,
+      connectionTimeoutMillis: 5_000,
+      query_timeout: 5_000,
+    });
+    const operations: Array<Promise<CapturedOutcome<
+      Awaited<ReturnType<typeof createUserAccountWithInvitation>>
+    >>> = [];
+    try {
+      await blocker.connect();
+      await blocker.query("BEGIN");
+      await blocker.query(
+        `INSERT INTO "User" (id, name, email, "passwordHash", "updatedAt")
+         VALUES ($1, $2, $3, $4, NOW())`,
+        [randomUUID(), input.name, email, input.passwordHash],
+      );
+      const { rows: [{ pid }] } = await blocker.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+      operations.push(
+        captureOutcome(() => createUserAccountWithInvitation(input)),
+        captureOutcome(() => createUserAccountWithInvitation(input)),
+      );
+
+      // The uncommitted user is invisible to both READ COMMITTED lookups, but
+      // its unique-email index entry blocks both inserts. Seeing two lock waits
+      // proves both accepts passed the invitation and existing-user checks.
+      const deadline = Date.now() + 3_000;
+      let blocked = 0;
+      while (Date.now() < deadline) {
+        const [row] = await prisma.$queryRaw<Array<{ blocked: number }>>`
+          SELECT COUNT(*)::int AS blocked FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+            AND ${pid}::int = ANY(pg_blocking_pids(pid))
+        `;
+        blocked = row.blocked;
+        if (blocked === 2) break;
+      }
+      if (blocked !== 2) {
+        throw new Error(`Expected both invitation accepts to wait on the blocker; observed ${blocked} within 3s.`);
+      }
+    } finally {
+      try {
+        // Release the unique-index gate even if coordination fails. Both real
+        // accepts then finish before the connection and test data are cleaned up.
+        await blocker.query("ROLLBACK");
+      } finally {
+        await Promise.all(operations);
+        await blocker.end();
+      }
+    }
+    const outcomes = await Promise.all(operations);
     const fulfilled = outcomes.filter((outcome) => outcome.status === "fulfilled");
     const rejected = outcomes.filter((outcome) => outcome.status === "rejected");
 
@@ -3672,11 +3721,52 @@ describe("src/lib/data.ts", () => {
       acceptedByUserId: users[0]?.id,
       revokedAt: null,
     });
-    console.info("identical accept race distribution", {
-      created: fulfilled.length,
-      rejected: rejected.length,
-      rejectedCode: loserError.code,
-      rejectedMessage: loserError.message,
+  });
+
+  test("rejects an identical invitation accept after the first accept commits", async () => {
+    const email = "sequential-invitation-accept@example.test";
+    const inviter = await createTestUser();
+    const { invitation, token } = await createInvitation({ email, invitedById: inviter.id });
+    const input = {
+      email,
+      inviteToken: token,
+      name: "Sequential Invitation Accept",
+      passwordHash: "sequential-accept-password-hash",
+    };
+
+    const first = await createUserAccountWithInvitation(input);
+    expect(first.status).toBe("created");
+    if (first.status !== "created") throw new Error("Expected the first invitation accept to create a user.");
+    const accepted = await prisma.invitation.findUniqueOrThrow({ where: { id: invitation.id } });
+    expect(accepted).toMatchObject({
+      acceptedAt: expect.any(Date),
+      acceptedByUserId: first.user.id,
+      revokedAt: null,
+    });
+
+    await expect(createUserAccountWithInvitation(input)).resolves.toEqual({ status: "invalid-invitation" });
+    await expect(prisma.user.findMany({ where: { email } })).resolves.toMatchObject([{ id: first.user.id }]);
+    await expect(prisma.user.count({ where: { email } })).resolves.toBe(1);
+    await expect(prisma.invitation.findUniqueOrThrow({ where: { id: invitation.id } })).resolves.toEqual(accepted);
+  });
+
+  test("returns email-in-use for a pending invitation whose email already has an account", async () => {
+    const email = "existing-invitation-account@example.test";
+    const inviter = await createTestUser();
+    const { invitation, token } = await createInvitation({ email, invitedById: inviter.id });
+    const existing = await createTestUser({ email });
+
+    await expect(createUserAccountWithInvitation({
+      email,
+      inviteToken: token,
+      name: "Existing Invitation Account",
+      passwordHash: "unused-password-hash",
+    })).resolves.toEqual({ status: "email-in-use" });
+    await expect(prisma.user.findMany({ where: { email } })).resolves.toEqual([existing]);
+    await expect(prisma.invitation.findUniqueOrThrow({ where: { id: invitation.id } })).resolves.toMatchObject({
+      acceptedAt: null,
+      acceptedByUserId: null,
+      revokedAt: null,
     });
   });
 
