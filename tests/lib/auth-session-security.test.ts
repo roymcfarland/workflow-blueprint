@@ -1,6 +1,6 @@
 import { ThemePreference as PrismaThemePreference } from "@/generated/prisma/client";
 import { SignJWT } from "jose";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const cookieMock = vi.hoisted(() => ({
   sessionToken: undefined as string | undefined,
@@ -66,11 +66,12 @@ async function createRawSessionToken(payload: Record<string, unknown>, subject?:
   return token.setIssuedAt().setExpirationTime(tokenLifetime).sign(authSecret());
 }
 
-afterEach(async () => {
+beforeEach(resetDatabase);
+
+afterEach(() => {
   cookieMock.sessionToken = undefined;
   cookieMock.set.mockClear();
   vi.unstubAllEnvs();
-  await resetDatabase();
 });
 
 describe("auth configuration", () => {
