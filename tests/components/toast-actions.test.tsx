@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { expectCancelledOnUnmount, trackTimeoutCallbacks } from "../helpers/timer-callbacks";
 import { BlueprintDialog } from "@/components/blueprint/dialog";
 import { ToastProvider, useToast } from "@/components/providers/toast-provider";
 
@@ -18,7 +19,7 @@ function Controls() {
   </>;
 }
 beforeEach(() => { vi.useFakeTimers(); action.mockClear(); });
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
 test("action renders, runs once, and dismisses immediately", () => {
   render(<ToastProvider><Controls /></ToastProvider>);
   fireEvent.click(screen.getByText("Action"));
@@ -71,4 +72,46 @@ test.each([true, false])("toast is above, outside inert background and keyboard 
 test("no provider accepts action without running it", () => {
   render(<Controls />); fireEvent.click(screen.getByText("Action"));
   expect(action).not.toHaveBeenCalled(); expect(screen.queryByText("Action notice")).toBeNull();
+});
+
+
+test.each(["Action", "Plain"])("cancels the %s toast callback on provider unmount", async (label) => {
+  const callbacks = trackTimeoutCallbacks(label === "Action" ? 8000 : 4000);
+  const { unmount } = render(<ToastProvider><Controls /></ToastProvider>);
+  fireEvent.click(screen.getByText(label));
+  await expectCancelledOnUnmount(unmount, callbacks);
+});
+
+test.each(["Undo", "Dismiss notification"])("early dismissal via %s leaves no timer", (name) => {
+  render(<ToastProvider><Controls /></ToastProvider>);
+  fireEvent.click(screen.getByText("Action"));
+  expect(vi.getTimerCount()).toBe(1);
+  fireEvent.click(screen.getByRole("button", { name }));
+  expect(vi.getTimerCount()).toBe(0);
+  act(() => vi.advanceTimersByTime(9000));
+  expect(screen.queryByText("Action notice")).toBeNull();
+});
+
+test("dismissing one toast preserves the other toast's timer", () => {
+  render(<ToastProvider><Controls /></ToastProvider>);
+  fireEvent.click(screen.getByText("Action"));
+  fireEvent.click(screen.getByText("Plain"));
+  expect(vi.getTimerCount()).toBe(2);
+  fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+  expect(vi.getTimerCount()).toBe(1);
+  act(() => vi.advanceTimersByTime(3999));
+  expect(screen.getByText("Plain notice")).toBeDefined();
+  act(() => vi.advanceTimersByTime(1));
+  expect(screen.queryByText("Plain notice")).toBeNull();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("unmount cancels all stacked toast timers", () => {
+  const { unmount } = render(<ToastProvider><Controls /></ToastProvider>);
+  fireEvent.click(screen.getByText("Action"));
+  fireEvent.click(screen.getByText("Plain"));
+  expect(vi.getTimerCount()).toBe(2);
+  unmount();
+  expect(vi.getTimerCount()).toBe(0);
+  act(() => vi.advanceTimersByTime(9000));
 });

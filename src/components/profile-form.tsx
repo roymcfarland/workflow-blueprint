@@ -1,5 +1,6 @@
 "use client";
 
+import { useTimeouts } from "@/lib/use-timeouts";
 import { appFetch, isRequestFailure } from "@/lib/client-fetch";
 
 import { useRouter } from "next/navigation";
@@ -30,6 +31,7 @@ type ProfileFormProps = {
 
 export function ProfileForm({ user }: ProfileFormProps) {
   const router = useRouter();
+  const { schedule } = useTimeouts<"profile">();
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [themePreference, setThemePreference] = useState<ThemePreference>(user.themePreference);
@@ -84,7 +86,7 @@ export function ProfileForm({ user }: ProfileFormProps) {
       setSaveStatus("saved");
       setSaveMessage(null);
       router.refresh();
-      setTimeout(() => setSaveStatus("idle"), 1800);
+      schedule("profile", () => setSaveStatus("idle"), 1800);
     });
   });
 
