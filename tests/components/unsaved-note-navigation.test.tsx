@@ -662,3 +662,225 @@ test("online note failure stays unsaved with the unreachable message and retries
   expect(beforeUnload()).toBe(false);
   expect(localStorage.getItem("wb.note-draft.board-alpha")).toBeNull();
 });
+
+async function timedWorkspace() {
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  return workspace();
+}
+
+async function unreachableSave(content = "Current timed draft") {
+  fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  edit(content);
+  await advance(800);
+  expect(noteStatus().textContent).toBe(`Not saved. ${UNREACHABLE_MESSAGE}`);
+}
+
+test("timed unreachable retries send the current draft at 10, 30, 60 and 60 seconds", async () => {
+  await timedWorkspace();
+  fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+  edit("Current timed draft");
+  await advance(800);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  for (const [index, delay] of [10_000, 30_000, 60_000, 60_000].entries()) {
+    await advance(delay - 1);
+    expect(fetchMock).toHaveBeenCalledTimes(index + 1);
+    await advance(1);
+    expect(fetchMock).toHaveBeenCalledTimes(index + 2);
+    expect(fetchMock.mock.lastCall).toEqual(["/api/boards/alpha/note", expect.objectContaining({
+      method: "PATCH", body: JSON.stringify({ content: "Current timed draft" }),
+    })]);
+    expect(noteStatus().textContent).toBe(`Not saved. ${UNREACHABLE_MESSAGE}`);
+  }
+});
+
+test("a timed 500 retry saves, removes the device copy and sends nothing for 120 seconds", async () => {
+  await timedWorkspace();
+  await failSave("Timed server failure");
+  expect(localStorage.getItem("wb.note-draft.board-alpha")).not.toBeNull();
+  await advance(9999);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  await advance(1);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(noteStatus().textContent).toBe("Saved");
+  expect(localStorage.getItem("wb.note-draft.board-alpha")).toBeNull();
+  await advance(120_000);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test.each([401, 400, 403, new Error("Unexpected failure"), "unknown"])(
+  "no timed retry after a non-retryable failure: %s", async (failure) => {
+    await timedWorkspace();
+    if (typeof failure === "number") fetchMock.mockResolvedValueOnce(response(failure));
+    else fetchMock.mockRejectedValueOnce(failure);
+    edit();
+    await advance(800);
+    expect(noteStatus().textContent).toContain("Not saved. ");
+    await advance(120_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  },
+);
+
+test.each(["offline", "hidden"])("a timed retry stops when %s and resumes on its event", async (state) => {
+  await timedWorkspace();
+  await unreachableSave();
+  if (state === "offline") vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  else vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  await advance(10_000);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(vi.getTimerCount()).toBe(0);
+  await advance(120_000);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  fetchMock.mockRejectedValueOnce(new TypeError("Still unavailable"));
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  if (state === "offline") fireEvent(window, new Event("online"));
+  else fireEvent(document, new Event("visibilitychange"));
+  await advance(0);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  await advance(29_999);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  await advance(1);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  expect(noteStatus().textContent).toBe("Saved");
+});
+
+test("an offline failure can retry on a timer once the browser reports online", async () => {
+  await timedWorkspace();
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  fetchMock.mockRejectedValueOnce(new TypeError("Offline"));
+  edit();
+  await advance(800);
+  expect(noteStatus().textContent).toBe(`Not saved. ${OFFLINE_MESSAGE}`);
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  await advance(10_000);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(noteStatus().textContent).toBe("Saved");
+});
+
+test("editing cancels a pending retry immediately and restarts at 10 seconds after autosave fails", async () => {
+  await timedWorkspace();
+  await unreachableSave();
+  fetchMock.mockRejectedValueOnce(new TypeError("Second failure"));
+  await advance(10_000);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  await advance(29_600);
+  edit("Newest edited draft");
+  expect(vi.getTimerCount()).toBe(1); // Only the new 800 ms autosave.
+  await advance(799);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  fetchMock.mockRejectedValueOnce(new TypeError("New edit failure"));
+  await advance(1);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  await advance(9999);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  await advance(1);
+  expect(fetchMock).toHaveBeenCalledTimes(4);
+  expect(fetchMock.mock.lastCall![1].body).toBe(JSON.stringify({ content: "Newest edited draft" }));
+});
+
+test("returning to confirmed text cancels the retry and the failure sequence", async () => {
+  await timedWorkspace();
+  await unreachableSave();
+  edit("  ");
+  expect(vi.getTimerCount()).toBe(0);
+  await advance(120_000);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(localStorage.getItem("wb.note-draft.board-alpha")).toBeNull();
+  await unreachableSave("Another timed draft");
+  await advance(10_000);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  expect(noteStatus().textContent).toBe("Saved");
+});
+
+test.each(["online", "pagehide"])("success of an %s save cancels the pending timer and resets the delay", async (event) => {
+  await timedWorkspace();
+  await unreachableSave();
+  fireEvent(window, new Event(event));
+  await advance(1600);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(vi.getTimerCount()).toBe(0);
+  await advance(120_000);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  await unreachableSave("Next failure after success");
+  await advance(10_000);
+  expect(fetchMock).toHaveBeenCalledTimes(4);
+  expect(noteStatus().textContent).toBe("Saved");
+});
+
+test.each(["online", "pagehide"])("the timed retry never overlaps an in-flight %s request", async (event) => {
+  await timedWorkspace();
+  await unreachableSave();
+  const pending = deferred();
+  fetchMock.mockImplementationOnce(() => pending.promise);
+  fireEvent(window, new Event(event));
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  await advance(10_000);
+  fireEvent(window, new Event("online"));
+  fireEvent(document, new Event("visibilitychange"));
+  await advance(120_000);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(vi.getTimerCount()).toBe(0);
+  await act(async () => { pending.resolve(response()); await pending.promise; });
+  expect(noteStatus().textContent).toBe("Saved");
+});
+
+test("timed retries are single flight even with repeated recovery events", async () => {
+  await timedWorkspace();
+  await unreachableSave();
+  const pending = deferred();
+  fetchMock.mockImplementationOnce(() => pending.promise);
+  await advance(10_000);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(noteStatus().textContent).toBe(`Not saved. ${UNREACHABLE_MESSAGE}`);
+  fireEvent(window, new Event("online"));
+  fireEvent(document, new Event("visibilitychange"));
+  await advance(120_000);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(noteStatus().textContent).toBe(`Not saved. ${UNREACHABLE_MESSAGE}`);
+  await act(async () => { pending.resolve(response()); await pending.promise; });
+  expect(noteStatus().textContent).toBe("Saved");
+});
+
+test("an old retry failure after editing cannot advance the new draft's delay", async () => {
+  await timedWorkspace();
+  await unreachableSave();
+  const pending = deferred();
+  fetchMock.mockImplementationOnce(() => pending.promise);
+  fireEvent(window, new Event("online"));
+  edit("New draft while retry pending");
+  await advance(800);
+  fetchMock.mockRejectedValueOnce(new TypeError("New draft failed"));
+  await act(async () => { pending.resolve(response(500)); await pending.promise; });
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  await advance(9999);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  await advance(1);
+  expect(fetchMock).toHaveBeenCalledTimes(4);
+  expect(fetchMock.mock.lastCall![1].body).toBe(JSON.stringify({ content: "New draft while retry pending" }));
+});
+
+test("a non-retryable recovery failure cancels an earlier retryable failure's timer", async () => {
+  await timedWorkspace();
+  await unreachableSave();
+  fetchMock.mockResolvedValueOnce(response(400));
+  fireEvent(window, new Event("online"));
+  await advance(0);
+  expect(vi.getTimerCount()).toBe(0);
+  await advance(120_000);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+test("unmount cancels the pending timed retry beyond the existing flush", async () => {
+  const result = await timedWorkspace();
+  await unreachableSave();
+  result.unmount();
+  await advance(0);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(fetchMock.mock.lastCall![1].keepalive).toBe(true);
+  expect(vi.getTimerCount()).toBe(0);
+  await advance(120_000);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
