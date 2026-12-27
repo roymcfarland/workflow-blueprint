@@ -327,6 +327,39 @@ describe("user write route handlers", () => {
     expect(await prisma.boardNote.findUnique({ where: { boardId: board.id } })).toEqual(before);
   });
 
+  test("padded stored note accepts its trimmed text as base", async () => {
+    const { board, save } = await noteFixture(" \tabc \n");
+    const result = await save("New content", "abc");
+    expect(result.status).toBe(200);
+    await expect(result.json()).resolves.toEqual({ ok: true });
+    expect(await prisma.boardNote.findUnique({ where: { boardId: board.id } })).toMatchObject({ content: "New content" });
+  });
+
+  test("padded stored note returns its exact text on conflict and accepts it as the next base", async () => {
+    const { board, save } = await noteFixture(" \tabc \n");
+    const before = await prisma.boardNote.findUnique({ where: { boardId: board.id } });
+    const result = await save("My draft", "Stale base");
+    expect(result.status).toBe(409);
+    const conflict = await result.json();
+    expect(conflict).toEqual({ message: "These notes changed elsewhere.", content: " \tabc \n" });
+    expect(await prisma.boardNote.findUnique({ where: { boardId: board.id } })).toEqual(before);
+    expect(revalidatePath).not.toHaveBeenCalled();
+
+    const retry = await save("My draft", conflict.content);
+    expect(retry.status).toBe(200);
+    await expect(retry.json()).resolves.toEqual({ ok: true });
+    expect(await prisma.boardNote.findUnique({ where: { boardId: board.id } })).toMatchObject({ content: "My draft" });
+  });
+
+  test("padded stored note with matching trimmed content succeeds without changing the row", async () => {
+    const { board, save } = await noteFixture(" \tabc \n");
+    const before = await prisma.boardNote.findUnique({ where: { boardId: board.id } });
+    const result = await save("abc", "Stale base");
+    expect(result.status).toBe(200);
+    await expect(result.json()).resolves.toEqual({ ok: true });
+    expect(await prisma.boardNote.findUnique({ where: { boardId: board.id } })).toEqual(before);
+  });
+
   test("empty base creates a first note", async () => {
     const { board, save } = await noteFixture();
     expect((await save("First note", "")).status).toBe(200);
@@ -408,6 +441,76 @@ describe("user write route handlers", () => {
       await blocker.query("ROLLBACK");
       await blocker.end();
       await saves;
+    }
+  });
+
+  test("task insert completes while a note save holds the board lock", async () => {
+    const { board, save } = await noteFixture("Shared base");
+    const blocker = new Client({ connectionString: process.env.DATABASE_URL });
+    const taskWriter = new Client({ connectionString: process.env.DATABASE_URL });
+    await blocker.connect();
+    await taskWriter.connect();
+    const { rows: [{ pid: blockerPid }] } = await blocker.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+    const { rows: [{ pid: taskPid }] } = await taskWriter.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+    let saving: Promise<Response> | undefined;
+    let inserting: Promise<unknown> | undefined;
+    let saveFinished = false;
+    let taskFinished = false;
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query('SELECT "id" FROM "BoardNote" WHERE "boardId" = $1 FOR UPDATE', [board.id]);
+      saving = save("New content", "Shared base").then((response) => {
+        saveFinished = true;
+        return response;
+      });
+      // The save has taken its Board lock before it waits to upsert BoardNote.
+      const deadline = Date.now() + 5000;
+      let savePid: number | undefined;
+      while (Date.now() < deadline) {
+        await blocker.query("SELECT pg_stat_clear_snapshot()");
+        const { rows } = await blocker.query<{ pid: number }>(`
+          SELECT pid FROM pg_stat_activity
+          WHERE datname = current_database() AND pid <> pg_backend_pid()
+            AND wait_event_type = 'Lock' AND query LIKE '%"BoardNote"%'
+            AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+        `);
+        if (rows.length === 1) {
+          savePid = rows[0].pid;
+          break;
+        }
+      }
+      expect(savePid).toBeDefined();
+      inserting = taskWriter.query(`
+        INSERT INTO "Task" ("id", "boardId", "title", "status", "sortOrder", "updatedAt")
+        VALUES ('task-during-note-save', $1, 'Concurrent task', 'ON_DECK', 0, NOW())
+      `, [board.id]).then(() => { taskFinished = true; });
+      const insertDeadline = Date.now() + 5000;
+      let taskBlockers: number[] = [];
+      while (Date.now() < insertDeadline && !taskFinished) {
+        await blocker.query("SELECT pg_stat_clear_snapshot()");
+        const { rows } = await blocker.query<{ blockers: number[] }>(`
+          SELECT pg_blocking_pids(pid) AS blockers FROM pg_stat_activity
+          WHERE pid = $1 AND wait_event_type = 'Lock'
+        `, [taskPid]);
+        if (rows.length > 0) {
+          taskBlockers = rows[0].blockers;
+          break;
+        }
+      }
+      expect(taskBlockers).toEqual([]);
+      expect(taskFinished).toBe(true);
+      expect(saveFinished).toBe(false);
+      expect(await prisma.task.findUnique({ where: { id: "task-during-note-save" } })).toMatchObject({ boardId: board.id });
+      const { rows } = await blocker.query<{ blockers: number[] }>("SELECT pg_blocking_pids($1) AS blockers", [savePid]);
+      expect(rows[0].blockers).toContain(blockerPid);
+      await blocker.query("ROLLBACK");
+      expect((await saving).status).toBe(200);
+      expect(await prisma.boardNote.findUnique({ where: { boardId: board.id } })).toMatchObject({ content: "New content" });
+    } finally {
+      await blocker.query("ROLLBACK");
+      await Promise.all([saving, inserting]);
+      await taskWriter.end();
+      await blocker.end();
     }
   });
 
