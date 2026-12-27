@@ -3182,7 +3182,13 @@ export function BoardWorkspace({
   }, [saveNote]);
 
   useEffect(() => {
-    if (noteDraft === lastSavedNote.current && !noteRetryRef.current) return;
+    if (noteDraft === lastSavedNote.current && !noteRetryRef.current) {
+      if (!flushingNoteRef.current) {
+        setNoteStatus("idle");
+        setNoteMessage(null);
+      }
+      return;
+    }
     setNoteStatus("saving");
 
     if (noteTimerRef.current) clearTimeout(noteTimerRef.current);

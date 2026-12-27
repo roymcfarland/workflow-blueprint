@@ -111,6 +111,91 @@ test("Not saved survives the previous success's 1600 ms reset and stays until su
   expect(beforeUnload()).toBe(false);
 });
 
+test("restoring the last saved note after failure clears the error without a request", async () => {
+  await workspace();
+  edit("Last saved note");
+  await advance(800);
+  expect(noteStatus().textContent).toBe("Saved");
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  await failSave();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  edit("Last saved note");
+  const panel = within(screen.getByRole("heading", { name: "Notes" }).parentElement!.parentElement!);
+  expect(panel.queryByRole("status")).toBeNull();
+  expect(panel.queryByText(/Not saved\./)).toBeNull();
+  await advance(1600);
+  fireEvent(window, new Event("online"));
+  fireEvent(document, new Event("visibilitychange"));
+  fireEvent(window, new Event("pagehide"));
+  await advance(0);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(panel.queryByRole("status")).toBeNull();
+});
+
+test("restoring saved text after failure removes sidebar, sign-out and unload warnings", async () => {
+  await workspace();
+  await failSave();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  edit("");
+  await advance(800);
+  expect(beforeUnload()).toBe(false);
+  fireEvent.click(screen.getByRole("link", { name: "Dashboard" }));
+  expect(window.confirm).not.toHaveBeenCalled();
+  expect(navigation.push).toHaveBeenCalledExactlyOnceWith("/dashboard");
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  account();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+  await advance(0);
+  expect(window.confirm).not.toHaveBeenCalled();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(fetchMock.mock.calls[1]).toEqual(["/api/auth/sign-out", { method: "POST" }]);
+  expect(navigation.push).toHaveBeenLastCalledWith("/");
+});
+
+test("another failed edit after restoring saved text brings the error and warnings back", async () => {
+  await workspace();
+  await failSave();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  edit("");
+  await advance(1600);
+  expect(beforeUnload()).toBe(false);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  fetchMock.mockResolvedValueOnce(response(500, "Second save failure."));
+  edit("Another unsaved draft");
+  await advance(799);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  await advance(1);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(fetchMock.mock.calls[1]).toEqual(["/api/boards/alpha/note", expect.objectContaining({
+    method: "PATCH", body: JSON.stringify({ content: "Another unsaved draft" }),
+  })]);
+  expect(noteStatus().textContent).toBe("Not saved. Second save failure.");
+  expect(beforeUnload()).toBe(true);
+  fireEvent.click(screen.getByRole("link", { name: "Dashboard" }));
+  expect(window.confirm).toHaveBeenCalledExactlyOnceWith(warning);
+  account();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+  expect(window.confirm).toHaveBeenCalledTimes(2);
+  expect(navigation.push).not.toHaveBeenCalled();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+test("restoring saved text leaves the status alone while a pagehide flush is pending", async () => {
+  await workspace();
+  await failSave();
+  const flush = deferred();
+  fetchMock.mockImplementationOnce(() => flush.promise);
+  fireEvent(window, new Event("pagehide"));
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  edit("");
+  await advance(800);
+  expect(noteStatus().textContent).toBe("Not saved. Unable to save notes.");
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  await act(async () => { flush.resolve(response()); await flush.promise; });
+  expect(noteStatus().textContent).toBe("Saving…");
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
 test("debounce and pending saves never warn or attach beforeunload", async () => {
   const add = vi.spyOn(window, "addEventListener");
   const pending = deferred();
