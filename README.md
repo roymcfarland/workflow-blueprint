@@ -6,6 +6,8 @@ Workflow Blueprint is an invite-gated Next.js App Router task-planning workspace
 
 Boards support search across task titles, descriptions, subtasks and labels in both Board and List views, with priority, due-date and label filters. Press `/` on the board to focus search; Clear filters restores all tasks and reordering. Filters reset when you change boards.
 
+Unsaved board notes are stored in the browser's `localStorage` as draft text and the last confirmed server text, keyed by stable board ID (`wb.note-draft.{boardId}`). On opening a board, an already-saved copy is removed, a copy based on the current server notes restores and autosaves, and a copy based on older server notes offers **Restore draft** or **Discard draft**. Recovery covers Back/Forward and board renames without adding prompts. Copies are removed when the current draft saves or returns to confirmed text, on explicit discard, on successful board deletion (that board), and on successful sign-out (all boards). This recovery is per device; two tabs on one board can overwrite each other. Other browser preferences include sidebar collapse, theme, dashboard section order, and each board's view, archive visibility, and notes-panel visibility.
+
 The live deployment is at [https://www.workflowblueprint.io](https://www.workflowblueprint.io).
 
 ## What this repo demonstrates

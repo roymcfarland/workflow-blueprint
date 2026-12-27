@@ -19,6 +19,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 const board = {
+  id: "board-launch",
   accentColor: null,
   iconKey: "briefcase",
   name: "Launch Plan",

@@ -59,6 +59,8 @@ import {
 
 import { useRouter } from "next/navigation";
 
+import { NOTE_DRAFTS_CLEARED_EVENT, readNoteDraft, writeNoteDraft, removeNoteDraft, type BoardNoteDraft } from "@/lib/board-note-draft";
+
 import { BoardTitleActions } from "@/components/board-title-actions";
 import { BlueprintDialog } from "@/components/blueprint/dialog";
 import { useEditReturnFocus, useEscapeLayer } from "@/components/blueprint/interaction";
@@ -504,7 +506,13 @@ function NotesPanel({
   noteMessage,
   onChange,
   onClose,
+  deviceConflict,
+  onRestoreDraft,
+  onDiscardDraft,
 }: {
+  deviceConflict: boolean;
+  onRestoreDraft: () => void;
+  onDiscardDraft: () => void;
   className?: string;
   noteDraft: string;
   noteStatus: SaveStatus;
@@ -534,6 +542,15 @@ function NotesPanel({
         </div>
       </div>
       <div className="min-h-0 flex-1 p-4">
+        {deviceConflict ? (
+          <div className="mb-3 space-y-2 text-sm text-text-primary" role="status">
+            <p>An unsaved draft from this device was not restored because these notes changed elsewhere.</p>
+            <div className="flex flex-wrap gap-2">
+              <BlueprintButton onClick={onRestoreDraft} type="button">Restore draft</BlueprintButton>
+              <BlueprintButton onClick={onDiscardDraft} type="button" variant="ghost">Discard draft</BlueprintButton>
+            </div>
+          </div>
+        ) : null}
         <BlueprintTextarea
           className="h-full min-h-[16rem] resize-none rounded-lg border border-line-soft bg-surface-control/60 px-3 py-2 shadow-[0_2px_16px_rgba(0,0,0,0.10)] focus-visible:outline-2 focus-visible:outline-brand"
           onChange={(event) => onChange(event.target.value)}
@@ -2947,6 +2964,10 @@ export function BoardWorkspace({
   const subtasksPanelRef = useRef<HTMLDivElement | null>(null);
   const { setIsBlocked } = useUnsavedNoteNavigation();
   const [noteDraft, setNoteDraft] = useState(board.noteContent);
+  const [deviceConflict, setDeviceConflict] = useState<BoardNoteDraft | null>(null);
+  const deviceDraftActiveRef = useRef(true);
+  const deviceDraftReadRef = useRef(false);
+  const [noteSaveRevision, setNoteSaveRevision] = useState(0);
   const [noteStatus, setNoteStatus] = useState<SaveStatus>("idle");
   const { schedule: scheduleNoteStatusReset } = useTimeouts<"note">();
   const { schedule: scheduleTaskStatusReset } = useTimeouts<"task">();
@@ -2960,6 +2981,7 @@ export function BoardWorkspace({
   const lastSavedNote = useRef(board.noteContent);
   const noteDraftRef = useRef(noteDraft);
   const flushingNoteRef = useRef<string | null>(null);
+  const noteFlushPromiseRef = useRef<Promise<void> | null>(null);
   const noteRetryRef = useRef<{ controller: AbortHandle; promise: Promise<void> } | null>(null);
   const isNoteUnsaved = noteStatus === "error" && noteDraft !== lastSavedNote.current;
   const noteUnsavedRef = useRef(isNoteUnsaved);
@@ -3030,14 +3052,41 @@ export function BoardWorkspace({
     }
   }, [initialTaskId, detailTaskId, archiveMode, viewMode]);
 
-  useLayoutEffect(() => {
-    noteDraftRef.current = noteDraft;
-  }, [noteDraft]);
+  const persistDeviceDraft = useCallback(() => {
+    if (!deviceDraftActiveRef.current) return;
+    const draft = noteDraftRef.current;
+    const base = lastSavedNote.current;
+    if (draft.trim() !== base.trim()) writeNoteDraft(board.id, { draft, base });
+    else removeNoteDraft(board.id);
+  }, [board.id]);
+
+  const changeNoteDraft = useCallback((value: string) => {
+    deviceDraftReadRef.current = true;
+    setDeviceConflict(null);
+    noteDraftRef.current = value;
+    setNoteDraft(value);
+    persistDeviceDraft();
+  }, [persistDeviceDraft]);
+
+  useEffect(() => {
+    const cleared = (event: Event) => {
+      const boardId = (event as CustomEvent<string | null>).detail;
+      if (boardId !== null && boardId !== board.id) return;
+      deviceDraftActiveRef.current = false;
+      if (noteTimerRef.current) clearTimeout(noteTimerRef.current);
+      noteAbortRef.current?.abort();
+      noteRetryRef.current?.controller.abort();
+    };
+    window.addEventListener(NOTE_DRAFTS_CLEARED_EVENT, cleared);
+    return () => window.removeEventListener(NOTE_DRAFTS_CLEARED_EVENT, cleared);
+  }, [board.id]);
 
   useEffect(() => {
     let mounted = true;
     const flushNote = () => {
+      if (!deviceDraftActiveRef.current) return;
       const content = noteDraftRef.current;
+      if (content.trim() !== lastSavedNote.current.trim()) persistDeviceDraft();
       if (content === lastSavedNote.current || content === flushingNoteRef.current) {
         return;
       }
@@ -3049,17 +3098,22 @@ export function BoardWorkspace({
       noteRetryRef.current?.controller.abort();
       flushingNoteRef.current = content;
       // No abort signal: this request must survive the autosave cleanup and navigation.
-      void appFetch(`/api/boards/${board.slug}/note`, {
+      const promise = appFetch(`/api/boards/${board.slug}/note`, {
         body: JSON.stringify({ content }),
         headers: { "Content-Type": "application/json" },
         method: "PATCH",
         keepalive: true,
       }).then((response) => {
         if (response.ok) {
-          lastSavedNote.current = content;
+          lastSavedNote.current = content.trim();
+          persistDeviceDraft();
           if (mounted) {
             setNoteStatus(noteDraftRef.current === content ? "saved" : "saving");
             setNoteMessage(null);
+            if (noteDraftRef.current !== content) {
+              noteAbortRef.current?.abort();
+              setNoteSaveRevision((value) => value + 1);
+            }
             scheduleNoteStatusReset("note", () => {
               setNoteStatus((status) => (status === "saved" ? "idle" : status));
             }, 1600);
@@ -3071,7 +3125,9 @@ export function BoardWorkspace({
         if (flushingNoteRef.current === content) {
           flushingNoteRef.current = null;
         }
+        if (noteFlushPromiseRef.current === promise) noteFlushPromiseRef.current = null;
       });
+      noteFlushPromiseRef.current = promise;
     };
 
     window.addEventListener("pagehide", flushNote);
@@ -3080,7 +3136,7 @@ export function BoardWorkspace({
       window.removeEventListener("pagehide", flushNote);
       flushNote();
     };
-  }, [board.slug, scheduleNoteStatusReset]);
+  }, [board.slug, persistDeviceDraft, scheduleNoteStatusReset]);
 
   const tasksAtDragStartRef = useRef<SerializedTask[] | null>(null);
 
@@ -3124,6 +3180,28 @@ export function BoardWorkspace({
     };
   }, [board.slug, board.tasks, initialTaskId]);
 
+  useEffect(() => {
+    let mounted = true;
+    queueMicrotask(() => {
+      if (!mounted || deviceDraftReadRef.current) return;
+      deviceDraftReadRef.current = true;
+      const copy = readNoteDraft(board.id);
+      if (!copy) return;
+      if (copy.draft.trim() === board.noteContent.trim()) {
+        removeNoteDraft(board.id);
+        return;
+      }
+      setNotesOpen(true);
+      if (copy.base.trim() === board.noteContent.trim()) {
+        changeNoteDraft(copy.draft);
+        showToast("Restored unsaved notes from this device.");
+      } else {
+        setDeviceConflict(copy);
+      }
+    });
+    return () => { mounted = false; };
+  }, [board.id, board.noteContent, changeNoteDraft, showToast]);
+
   useEscapeLayer(Boolean(subtasksPanelTaskId), 1, () => setSubtasksPanelTaskId(null));
 
   const saveNote = useCallback(async (content: string, controller: AbortHandle) => {
@@ -3145,7 +3223,8 @@ export function BoardWorkspace({
       }
       if (controller.signal.aborted) return;
 
-      lastSavedNote.current = content;
+      lastSavedNote.current = content.trim();
+      persistDeviceDraft();
       setNoteStatus(noteDraftRef.current === content ? "saved" : "saving");
       setNoteMessage(null);
       scheduleNoteStatusReset("note", () => {
@@ -3157,11 +3236,11 @@ export function BoardWorkspace({
         setNoteMessage(error instanceof Error ? error.message : "Unable to save notes.");
       }
     }
-  }, [board.slug, scheduleNoteStatusReset]);
+  }, [board.slug, persistDeviceDraft, scheduleNoteStatusReset]);
 
   useEffect(() => {
     const retryNote = () => {
-      if (!noteUnsavedRef.current || noteRetryRef.current || flushingNoteRef.current) return;
+      if (!deviceDraftActiveRef.current || !noteUnsavedRef.current || noteRetryRef.current || flushingNoteRef.current) return;
       const controller = createAbortHandle();
       setNoteStatus("saving");
       const promise = saveNote(noteDraftRef.current, controller).finally(() => {
@@ -3182,6 +3261,7 @@ export function BoardWorkspace({
   }, [saveNote]);
 
   useEffect(() => {
+    if (!deviceDraftActiveRef.current) return;
     if (noteDraft === lastSavedNote.current && !noteRetryRef.current) {
       if (!flushingNoteRef.current) {
         setNoteStatus("idle");
@@ -3200,6 +3280,7 @@ export function BoardWorkspace({
     noteTimerRef.current = setTimeout(async () => {
       // A newer edit keeps its debounce, then waits for the retry before writing.
       await noteRetryRef.current?.promise;
+      await noteFlushPromiseRef.current;
       if (controller.signal.aborted) return;
       try {
         await saveNote(content, controller);
@@ -3213,7 +3294,7 @@ export function BoardWorkspace({
       if (noteTimerRef.current) clearTimeout(noteTimerRef.current);
       controller.abort();
     };
-  }, [noteDraft, saveNote]);
+  }, [noteDraft, noteSaveRevision, saveNote]);
 
   const unfilteredGrouped = groupTasks(tasks);
   const grouped = groupTasks(filterTasks(tasks, criteria));
@@ -3625,6 +3706,7 @@ export function BoardWorkspace({
             actions={
               <BoardTitleActions
                 board={{
+                  id: board.id,
                   accentColor: board.accentColor,
                   description: board.description,
                   iconKey: board.iconKey,
@@ -3705,7 +3787,13 @@ export function BoardWorkspace({
             noteDraft={noteDraft}
             noteMessage={noteMessage}
             noteStatus={noteStatus}
-            onChange={setNoteDraft}
+            deviceConflict={deviceConflict !== null}
+            onRestoreDraft={() => changeNoteDraft(deviceConflict!.draft)}
+            onDiscardDraft={() => {
+              setDeviceConflict(null);
+              removeNoteDraft(board.id);
+            }}
+            onChange={changeNoteDraft}
             onClose={handleCloseNotes}
           />
         ) : null}

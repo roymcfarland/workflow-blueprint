@@ -464,3 +464,22 @@ test.each([false, true])("a pagehide save's status reset preserves a newer failu
     expect(within(screen.getByRole("heading", { name: "Notes" }).parentElement!.parentElement!).queryByRole("status")).toBeNull();
   }
 });
+
+test.each([200, 500, "offline"] as const)("sign-out %s clears all device copies only on success, including after unmount", async (status) => {
+  const result = await workspace();
+  await failSave();
+  localStorage.setItem("wb.note-draft.other-board", JSON.stringify({ draft: "Other", base: "" }));
+  if (status === "offline") fetchMock.mockRejectedValueOnce(new TypeError("offline"));
+  else fetchMock.mockResolvedValueOnce(response(status));
+  vi.mocked(window.confirm).mockReturnValue(true);
+  account();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+  await advance(0);
+  expect(localStorage.getItem("wb.note-draft.board-alpha") === null).toBe(status === 200);
+  expect(localStorage.getItem("wb.note-draft.other-board") === null).toBe(status === 200);
+  expect(navigation.push).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
+  fetchMock.mockResolvedValueOnce(response(500));
+  result.unmount();
+  await advance(0);
+  expect(localStorage.getItem("wb.note-draft.board-alpha") === null).toBe(status === 200);
+});

@@ -1,5 +1,7 @@
 "use client";
 
+import { clearNoteDrafts } from "@/lib/board-note-draft";
+
 import { appFetch, isRequestFailure } from "@/lib/client-fetch";
 
 import { useRouter } from "next/navigation";
@@ -16,6 +18,7 @@ import { availableBoardIcons, boardAccentPalette } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 
 type BoardSummary = {
+  id: string;
   description?: string | null;
   accentColor?: string | null;
   iconKey: string;
@@ -250,6 +253,7 @@ function DeleteBoardModalContent({
         return;
       }
 
+      clearNoteDrafts(board.id);
       showToast("Board deleted.");
       onClose();
       router.push("/dashboard");
