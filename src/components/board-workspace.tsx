@@ -3091,6 +3091,14 @@ export function BoardWorkspace({
     return () => window.removeEventListener(NOTE_DRAFTS_CLEARED_EVENT, cleared);
   }, [board.id, resetNoteRetry]);
 
+  const recordNoteFailure = useCallback((content: string, retryable: boolean) => {
+    // A failed older request must not advance the schedule for a newer edit.
+    if (noteDraftRef.current !== content) return;
+    cancelNoteRetry("retry");
+    setNoteFailureCount((count) => count + 1);
+    noteRetryableRef.current = retryable;
+  }, [cancelNoteRetry]);
+
   useEffect(() => {
     let mounted = true;
     const flushNote = () => {
@@ -3107,13 +3115,19 @@ export function BoardWorkspace({
       noteAbortRef.current?.abort();
       noteRetryRef.current?.controller.abort();
       flushingNoteRef.current = content;
+      const failFlush = (retryable: boolean, message: string) => {
+        if (!mounted || noteDraftRef.current !== content) return;
+        recordNoteFailure(content, retryable);
+        setNoteStatus("error");
+        setNoteMessage(message);
+      };
       // No abort signal: this request must survive the autosave cleanup and navigation.
       const promise = appFetch(`/api/boards/${board.slug}/note`, {
         body: JSON.stringify({ content }),
         headers: { "Content-Type": "application/json" },
         method: "PATCH",
         keepalive: true,
-      }).then((response) => {
+      }).then(async (response) => {
         if (response.ok) {
           resetNoteRetry();
           lastSavedNote.current = content.trim();
@@ -3129,9 +3143,15 @@ export function BoardWorkspace({
               setNoteStatus((status) => (status === "saved" ? "idle" : status));
             }, 1600);
           }
+        } else {
+          const errBody = (await response.json().catch(() => null)) as { message?: string } | null;
+          failFlush(response.status >= 500, formatApiFailure(response, errBody?.message, "Unable to save notes."));
         }
-      }).catch(() => {
-        // Leave the draft dirty so a later pagehide/unmount can retry.
+      }).catch((error: unknown) => {
+        failFlush(
+          isRequestFailure(error) && (error.kind === "unreachable" || error.kind === "offline"),
+          error instanceof Error ? error.message : "Unable to save notes.",
+        );
       }).finally(() => {
         if (flushingNoteRef.current === content) {
           flushingNoteRef.current = null;
@@ -3147,7 +3167,7 @@ export function BoardWorkspace({
       window.removeEventListener("pagehide", flushNote);
       flushNote();
     };
-  }, [board.slug, persistDeviceDraft, resetNoteRetry, scheduleNoteStatusReset]);
+  }, [board.slug, persistDeviceDraft, recordNoteFailure, resetNoteRetry, scheduleNoteStatusReset]);
 
   const tasksAtDragStartRef = useRef<SerializedTask[] | null>(null);
 
@@ -3218,14 +3238,6 @@ export function BoardWorkspace({
   }, [board.id, board.noteContent, changeNoteDraft, ownerId, showToast]);
 
   useEscapeLayer(Boolean(subtasksPanelTaskId), 1, () => setSubtasksPanelTaskId(null));
-
-  const recordNoteFailure = useCallback((content: string, retryable: boolean) => {
-    // A failed older request must not advance the schedule for a newer edit.
-    if (noteDraftRef.current !== content) return;
-    cancelNoteRetry("retry");
-    setNoteFailureCount((count) => count + 1);
-    noteRetryableRef.current = retryable;
-  }, [cancelNoteRetry]);
 
   const saveNote = useCallback(async (content: string, controller: AbortHandle) => {
     try {
