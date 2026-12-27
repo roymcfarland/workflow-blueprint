@@ -339,6 +339,7 @@ export const noteSchema = z.object({
     .string()
     .trim()
     .max(5000, "Notes should stay under 5000 characters."),
+  base: z.string().trim().max(5000, "Notes should stay under 5000 characters.").optional(),
 });
 
 export const themePreferenceSchema = z.object({

@@ -58,12 +58,12 @@ function beforeUnload() {
   fireEvent(window, event);
   return event.defaultPrevented;
 }
-async function workspace() {
+async function workspace(snapshot = board, notesAlreadyOpen = false) {
   const result = render(<AppShell boards={[{ name: "Alpha", slug: "alpha", iconKey: "briefcase" }]} user={user}>
-    <BoardWorkspace board={board} />
+    <BoardWorkspace board={snapshot} />
   </AppShell>);
   await advance(0);
-  fireEvent.click(screen.getByRole("button", { name: "Show notes" }));
+  if (!notesAlreadyOpen) fireEvent.click(screen.getByRole("button", { name: "Show notes" }));
   return result;
 }
 function edit(content = "Current draft") {
@@ -172,7 +172,7 @@ test("another failed edit after restoring saved text brings the error and warnin
   await advance(1);
   expect(fetchMock).toHaveBeenCalledTimes(2);
   expect(fetchMock.mock.calls[1]).toEqual(["/api/boards/alpha/note", expect.objectContaining({
-    method: "PATCH", body: JSON.stringify({ content: "Another unsaved draft" }),
+    method: "PATCH", body: JSON.stringify({ content: "Another unsaved draft", base: "" }),
   })]);
   expect(noteStatus().textContent).toBe("Not saved. Second save failure.");
   expect(beforeUnload()).toBe(true);
@@ -231,7 +231,7 @@ test("online retries once with the current draft, including repeated events whil
   fireEvent(window, new Event("online"));
   expect(fetchMock).toHaveBeenCalledTimes(2);
   expect(fetchMock.mock.calls[1]).toEqual(["/api/boards/alpha/note", expect.objectContaining({
-    method: "PATCH", body: JSON.stringify({ content: "Current draft" }),
+    method: "PATCH", body: JSON.stringify({ content: "Current draft", base: "" }),
   })]);
   expect(noteStatus().textContent).toBe("Not saved. Unable to save notes.");
   await act(async () => { retry.resolve(response()); await retry.promise; });
@@ -271,7 +271,7 @@ test("an edit during retry waits for it and saves the newer draft last", async (
   expect(fetchMock).toHaveBeenCalledTimes(2);
   await act(async () => { retry.resolve(response()); await retry.promise; });
   expect(fetchMock).toHaveBeenCalledTimes(3);
-  expect(fetchMock.mock.calls[2][1].body).toBe(JSON.stringify({ content: "Newer draft during retry" }));
+  expect(fetchMock.mock.calls[2][1].body).toBe(JSON.stringify({ content: "Newer draft during retry", base: "Current draft" }));
   expect(noteStatus().textContent).toBe("Saving…");
   await act(async () => { latest.resolve(response()); await latest.promise; });
   expect(noteStatus().textContent).toBe("Saved");
@@ -369,7 +369,7 @@ test.each([false, true])("edits during a %s retry failure keep the debounce and 
   expect(fetchMock).toHaveBeenCalledTimes(2);
   await advance(1);
   expect(fetchMock).toHaveBeenCalledTimes(3);
-  expect(fetchMock.mock.calls[2][1].body).toBe(JSON.stringify({ content: "Newer draft after failure" }));
+  expect(fetchMock.mock.calls[2][1].body).toBe(JSON.stringify({ content: "Newer draft after failure", base: "" }));
   expect(noteStatus().textContent).toBe("Saved");
 });
 
@@ -384,7 +384,7 @@ test("reverting to the saved text during retry still saves that newer draft last
   expect(fetchMock).toHaveBeenCalledTimes(2);
   await act(async () => { retry.resolve(response()); await retry.promise; });
   expect(fetchMock).toHaveBeenCalledTimes(3);
-  expect(fetchMock.mock.calls[2][1].body).toBe(JSON.stringify({ content: "" }));
+  expect(fetchMock.mock.calls[2][1].body).toBe(JSON.stringify({ content: "", base: "Current draft" }));
   expect((screen.getByPlaceholderText(placeholder) as HTMLTextAreaElement).value).toBe("");
   expect(noteStatus().textContent).toBe("Saved");
 });
@@ -399,7 +399,7 @@ test.each([200, 500])("an aborted retry's late %s response cannot replace the pa
   fireEvent(window, new Event("pagehide"));
   expect(fetchMock.mock.calls[1][1].signal.aborted).toBe(true);
   expect(fetchMock.mock.calls[2][1]).toMatchObject({
-    keepalive: true, body: JSON.stringify({ content: "Latest pagehide draft" }),
+    keepalive: true, body: JSON.stringify({ content: "Latest pagehide draft", base: "" }),
   });
   await advance(0);
   expect(noteStatus().textContent).toBe("Saved");
@@ -449,7 +449,7 @@ test("a draft superseded while waiting for retry is never sent", async () => {
   await advance(800);
   await act(async () => { retry.resolve(response()); await retry.promise; });
   expect(fetchMock).toHaveBeenCalledTimes(3);
-  expect(fetchMock.mock.calls[2][1].body).toBe(JSON.stringify({ content: "Latest queued draft" }));
+  expect(fetchMock.mock.calls[2][1].body).toBe(JSON.stringify({ content: "Latest queued draft", base: "Current draft" }));
   expect(noteStatus().textContent).toBe("Saved");
 });
 
@@ -501,7 +501,7 @@ test.each(["unmount", "pagehide"])("saved padded note sends exactly one PATCH th
   else fireEvent(window, new Event("pagehide"));
   await advance(0);
   expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/boards/alpha/note", expect.objectContaining({
-    method: "PATCH", body: JSON.stringify({ content: "abc " }),
+    method: "PATCH", body: JSON.stringify({ content: "abc ", base: "" }),
   }));
 });
 
@@ -578,7 +578,7 @@ test("shell mount removes foreign and ownerless copies before restoring the owne
   expect(screen.getByText("Restored unsaved notes from this device.")).toBeTruthy();
   await advance(800);
   expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/boards/alpha/note", expect.objectContaining({
-    method: "PATCH", body: JSON.stringify({ content: "My restored note" }),
+    method: "PATCH", body: JSON.stringify({ content: "My restored note", base: "" }),
   }));
   expect(localStorage.getItem("wb.note-draft.board-alpha")).toBeNull();
   expect(localStorage.getItem("wb.note-draft.own-other")).toBe(own);
@@ -657,7 +657,7 @@ test("online note failure stays unsaved with the unreachable message and retries
   await advance(0);
   expect(fetchMock).toHaveBeenCalledTimes(2);
   expect(fetchMock.mock.calls[1]).toEqual(["/api/boards/alpha/note", expect.objectContaining({
-    method: "PATCH", body: JSON.stringify({ content: "Online unsaved draft" }),
+    method: "PATCH", body: JSON.stringify({ content: "Online unsaved draft", base: "" }),
   })]);
   expect(noteStatus().textContent).toBe("Saved");
   expect(beforeUnload()).toBe(false);
@@ -689,7 +689,7 @@ test("timed unreachable retries send the current draft at 10, 30, 60 and 60 seco
     await advance(1);
     expect(fetchMock).toHaveBeenCalledTimes(index + 2);
     expect(fetchMock.mock.lastCall).toEqual(["/api/boards/alpha/note", expect.objectContaining({
-      method: "PATCH", body: JSON.stringify({ content: "Current timed draft" }),
+      method: "PATCH", body: JSON.stringify({ content: "Current timed draft", base: "" }),
     })]);
     expect(noteStatus().textContent).toBe(`Not saved. ${UNREACHABLE_MESSAGE}`);
   }
@@ -779,7 +779,7 @@ test("editing cancels a pending retry immediately and restarts at 10 seconds aft
   expect(fetchMock).toHaveBeenCalledTimes(3);
   await advance(1);
   expect(fetchMock).toHaveBeenCalledTimes(4);
-  expect(fetchMock.mock.lastCall![1].body).toBe(JSON.stringify({ content: "Newest edited draft" }));
+  expect(fetchMock.mock.lastCall![1].body).toBe(JSON.stringify({ content: "Newest edited draft", base: "" }));
 });
 
 test("returning to confirmed text cancels the retry and the failure sequence", async () => {
@@ -860,7 +860,7 @@ test("an old retry failure after editing cannot advance the new draft's delay", 
   expect(fetchMock).toHaveBeenCalledTimes(3);
   await advance(1);
   expect(fetchMock).toHaveBeenCalledTimes(4);
-  expect(fetchMock.mock.lastCall![1].body).toBe(JSON.stringify({ content: "New draft while retry pending" }));
+  expect(fetchMock.mock.lastCall![1].body).toBe(JSON.stringify({ content: "New draft while retry pending", base: "" }));
 });
 
 test("a non-retryable recovery failure cancels an earlier retryable failure's timer", async () => {
@@ -915,7 +915,7 @@ test.each(["timed", "online"])("a failed flush restores warnings and timed recov
   expect(noteStatus().textContent).toBe(`Not saved. ${UNREACHABLE_MESSAGE}`);
   await advance(1);
   expect(fetchMock).toHaveBeenCalledTimes(4);
-  expect(fetchMock.mock.lastCall![1].body).toBe(JSON.stringify({ content: "Flush recovery draft" }));
+  expect(fetchMock.mock.lastCall![1].body).toBe(JSON.stringify({ content: "Flush recovery draft", base: "" }));
   expect(noteStatus().textContent).toBe("Saved");
   expect(beforeUnload()).toBe(false);
   expect(localStorage.getItem("wb.note-draft.board-alpha")).toBeNull();
@@ -963,7 +963,7 @@ test.each(["response", "throw"])("a stale flush failure cannot overwrite a newer
   fetchMock.mockRejectedValueOnce(new TypeError("New draft failure"));
   await advance(1);
   expect(fetchMock).toHaveBeenCalledTimes(3);
-  expect(fetchMock.mock.lastCall![1].body).toBe(JSON.stringify({ content: "New draft after flush started" }));
+  expect(fetchMock.mock.lastCall![1].body).toBe(JSON.stringify({ content: "New draft after flush started", base: "" }));
   expect(beforeUnload()).toBe(true);
   await advance(9999);
   expect(fetchMock).toHaveBeenCalledTimes(3);
@@ -1045,6 +1045,197 @@ test("clearing device copies cancels a pending retry timer and sends no note req
   fireEvent(window, new Event("online"));
   fireEvent(document, new Event("visibilitychange"));
   fireEvent(window, new Event("pagehide"));
+  await advance(0);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+const conflictNotice = "These notes were changed somewhere else. Your version has not been saved.";
+const draftKey = "wb.note-draft.board-alpha";
+function conflictResponse(content = "Other tab's notes") {
+  return new Response(JSON.stringify({ message: "These notes changed elsewhere.", content }), { status: 409 });
+}
+async function conflictingWorkspace() {
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  const result = await workspace();
+  fetchMock.mockResolvedValueOnce(conflictResponse());
+  edit("My conflicting draft");
+  await advance(800);
+  return result;
+}
+function expectNoteRequest(index: number, content: string, base: string) {
+  expect(fetchMock.mock.calls[index]).toEqual(["/api/boards/alpha/note", expect.objectContaining({
+    method: "PATCH", body: JSON.stringify({ content, base }),
+  })]);
+}
+
+test("409 preserves the draft, device copy and leave warning without retrying for 120 seconds", async () => {
+  await conflictingWorkspace();
+  expect(screen.getByText(conflictNotice)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Keep my version" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Use the other version" })).toBeTruthy();
+  expect((screen.getByPlaceholderText(placeholder) as HTMLTextAreaElement).value).toBe("My conflicting draft");
+  expect(JSON.parse(localStorage.getItem(draftKey)!)).toEqual({ draft: "My conflicting draft", base: "", owner: user.id });
+  expect(beforeUnload()).toBe(true);
+  fireEvent.click(screen.getByRole("link", { name: "Dashboard" }));
+  expect(window.confirm).toHaveBeenCalledWith(warning);
+  expect(navigation.push).not.toHaveBeenCalled();
+  await advance(120_000);
+  expect(vi.getTimerCount()).toBe(0);
+  fireEvent(window, new Event("online"));
+  fireEvent(document, new Event("visibilitychange"));
+  fireEvent(window, new Event("pagehide"));
+  await advance(0);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expectNoteRequest(0, "My conflicting draft", "");
+});
+
+test("editing an open conflict keeps the notice and copy without autosave or flush", async () => {
+  const result = await conflictingWorkspace();
+  edit("Latest edit while conflicted");
+  expect(screen.getByText(conflictNotice)).toBeTruthy();
+  expect(JSON.parse(localStorage.getItem(draftKey)!)).toEqual({ draft: "Latest edit while conflicted", base: "", owner: user.id });
+  await advance(120_000);
+  expect(beforeUnload()).toBe(true);
+  result.unmount();
+  await advance(0);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(localStorage.getItem(draftKey)).not.toBeNull();
+});
+
+test("Keep my version sends the current draft against the returned server text and clears the notice", async () => {
+  await conflictingWorkspace();
+  edit("Edited version to keep");
+  fireEvent.click(screen.getByRole("button", { name: "Keep my version" }));
+  await advance(0);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expectNoteRequest(1, "Edited version to keep", "Other tab's notes");
+  expect(screen.queryByText(conflictNotice)).toBeNull();
+  expect(noteStatus().textContent).toBe("Saved");
+  expect(localStorage.getItem(draftKey)).toBeNull();
+  expect(beforeUnload()).toBe(false);
+  await advance(120_000);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+test("a second 409 updates the server base used by Keep my version", async () => {
+  await conflictingWorkspace();
+  fetchMock.mockResolvedValueOnce(conflictResponse("Even newer server text"));
+  fireEvent.click(screen.getByRole("button", { name: "Keep my version" }));
+  await advance(0);
+  expectNoteRequest(1, "My conflicting draft", "Other tab's notes");
+  expect(screen.getByText(conflictNotice)).toBeTruthy();
+  expect(beforeUnload()).toBe(true);
+  await advance(120_000);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole("button", { name: "Keep my version" }));
+  await advance(0);
+  expectNoteRequest(2, "My conflicting draft", "Even newer server text");
+  expect(screen.queryByText(conflictNotice)).toBeNull();
+  expect(beforeUnload()).toBe(false);
+});
+
+test.each(["Other tab's notes", ""])("Use the other version adopts %j, removes the copy and unblocks leaving", async (serverText) => {
+  await conflictingWorkspace();
+  fetchMock.mockResolvedValueOnce(conflictResponse(serverText));
+  fireEvent.click(screen.getByRole("button", { name: "Keep my version" }));
+  await advance(0);
+  fireEvent.click(screen.getByRole("button", { name: "Use the other version" }));
+  expect((screen.getByPlaceholderText(placeholder) as HTMLTextAreaElement).value).toBe(serverText);
+  expect(localStorage.getItem(draftKey)).toBeNull();
+  expect(screen.queryByText(conflictNotice)).toBeNull();
+  expect(beforeUnload()).toBe(false);
+  fireEvent.click(screen.getByRole("link", { name: "Dashboard" }));
+  expect(window.confirm).not.toHaveBeenCalled();
+  expect(navigation.push).toHaveBeenCalledWith("/dashboard");
+  await advance(120_000);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  edit("Next edit");
+  await advance(800);
+  expectNoteRequest(2, "Next edit", serverText);
+});
+
+test("returning to the old base during a conflict still retains the copy and leave warning", async () => {
+  await conflictingWorkspace();
+  edit("");
+  await advance(120_000);
+  expect(screen.getByText(conflictNotice)).toBeTruthy();
+  expect(JSON.parse(localStorage.getItem(draftKey)!)).toEqual({ draft: "", base: "", owner: user.id });
+  expect(beforeUnload()).toBe(true);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+test.each(["pagehide", "unmount"])("a %s flush receiving 409 retains the device copy for existing recovery", async (event) => {
+  const result = await workspace();
+  const pending = deferred();
+  fetchMock.mockImplementationOnce(() => pending.promise);
+  edit("Draft leaving the page");
+  if (event === "unmount") result.unmount();
+  else fireEvent(window, new Event("pagehide"));
+  expectNoteRequest(0, "Draft leaving the page", "");
+  expect(fetchMock.mock.calls[0][1].keepalive).toBe(true);
+  await act(async () => { pending.resolve(conflictResponse()); await pending.promise; });
+  expect(JSON.parse(localStorage.getItem(draftKey)!)).toEqual({ draft: "Draft leaving the page", base: "", owner: user.id });
+  if (event === "pagehide") {
+    expect(screen.getByText(conflictNotice)).toBeTruthy();
+    expect(beforeUnload()).toBe(true);
+    result.unmount();
+  }
+  await advance(0);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  await workspace({ ...board, noteContent: "Other tab's notes" }, true);
+  expect(screen.getByText("An unsaved draft from this device was not restored because these notes changed elsewhere.")).toBeTruthy();
+  expect(screen.queryByText(conflictNotice)).toBeNull();
+  expect(localStorage.getItem(draftKey)).not.toBeNull();
+});
+
+test("a conflict from a retry cancels its timer and requires a choice", async () => {
+  await timedWorkspace();
+  await unreachableSave();
+  fetchMock.mockResolvedValueOnce(conflictResponse());
+  await advance(10_000);
+  expect(screen.getByText(conflictNotice)).toBeTruthy();
+  expect(beforeUnload()).toBe(true);
+  await advance(120_000);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expectNoteRequest(1, "Current timed draft", "");
+});
+
+test("Keep my version is single flight, preserves edits during saving, and autosaves them against success", async () => {
+  await conflictingWorkspace();
+  const pending = deferred();
+  fetchMock.mockImplementationOnce(() => pending.promise);
+  const button = screen.getByRole("button", { name: "Keep my version" });
+  act(() => { button.click(); button.click(); });
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Use the other version" }).disabled).toBe(true);
+  edit("New edit during the choice save");
+  await advance(800);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  await act(async () => { pending.resolve(response()); await pending.promise; });
+  await advance(800);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  expectNoteRequest(2, "New edit during the choice save", "My conflicting draft");
+  expect(localStorage.getItem(draftKey)).toBeNull();
+  expect(beforeUnload()).toBe(false);
+});
+
+test("an immediate pagehide conflict before the first debounce preserves recovery and blocks saving", async () => {
+  const result = await workspace();
+  fetchMock.mockResolvedValueOnce(conflictResponse());
+  await act(async () => {
+    edit("Immediate leaving draft");
+    window.dispatchEvent(new Event("pagehide"));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(screen.getByText(conflictNotice)).toBeTruthy();
+  expectNoteRequest(0, "Immediate leaving draft", "");
+  expect(fetchMock.mock.calls[0][1].keepalive).toBe(true);
+  expect(JSON.parse(localStorage.getItem(draftKey)!)).toEqual({ draft: "Immediate leaving draft", base: "", owner: user.id });
+  expect(beforeUnload()).toBe(true);
+  await advance(120_000);
+  result.unmount();
   await advance(0);
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });

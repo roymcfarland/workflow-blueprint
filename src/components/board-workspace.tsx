@@ -509,7 +509,13 @@ function NotesPanel({
   deviceConflict,
   onRestoreDraft,
   onDiscardDraft,
+  noteConflict,
+  onKeepVersion,
+  onUseOtherVersion,
 }: {
+  noteConflict: boolean;
+  onKeepVersion: () => void;
+  onUseOtherVersion: () => void;
   deviceConflict: boolean;
   onRestoreDraft: () => void;
   onDiscardDraft: () => void;
@@ -542,6 +548,15 @@ function NotesPanel({
         </div>
       </div>
       <div className="min-h-0 flex-1 p-4">
+        {noteConflict ? (
+          <div className="mb-3 space-y-2 text-sm text-text-primary" role="status">
+            <p>These notes were changed somewhere else. Your version has not been saved.</p>
+            <div className="flex flex-wrap gap-2">
+              <BlueprintButton disabled={noteStatus === "saving"} onClick={onKeepVersion} type="button">Keep my version</BlueprintButton>
+              <BlueprintButton disabled={noteStatus === "saving"} onClick={onUseOtherVersion} type="button" variant="ghost">Use the other version</BlueprintButton>
+            </div>
+          </div>
+        ) : null}
         {deviceConflict ? (
           <div className="mb-3 space-y-2 text-sm text-text-primary" role="status">
             <p>An unsaved draft from this device was not restored because these notes changed elsewhere.</p>
@@ -2965,6 +2980,8 @@ export function BoardWorkspace({
   const { ownerId, setIsBlocked } = useUnsavedNoteNavigation();
   const [noteDraft, setNoteDraft] = useState(board.noteContent);
   const [deviceConflict, setDeviceConflict] = useState<BoardNoteDraft | null>(null);
+  const [noteConflict, setNoteConflict] = useState<string | null>(null);
+  const noteConflictRef = useRef<string | null>(null);
   const deviceDraftActiveRef = useRef(true);
   const deviceDraftReadRef = useRef(false);
   const [noteSaveRevision, setNoteSaveRevision] = useState(0);
@@ -2984,14 +3001,14 @@ export function BoardWorkspace({
   const [taskSaveMessage, setTaskSaveMessage] = useState<string | null>(null);
   const [notesOpen, setNotesOpen] = useState<boolean>(NOTES_OPEN_DEFAULT);
   const boardDndId = `${board.slug}-tasks-dnd`;
-  const noteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const noteTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const noteAbortRef = useRef<AbortHandle | null>(null);
   const lastSavedNote = useRef(board.noteContent);
   const noteDraftRef = useRef(noteDraft);
   const flushingNoteRef = useRef<string | null>(null);
   const noteFlushPromiseRef = useRef<Promise<void> | null>(null);
   const noteRetryRef = useRef<{ controller: AbortHandle; promise: Promise<void> } | null>(null);
-  const isNoteUnsaved = noteStatus === "error" && noteDraft.trim() !== lastSavedNote.current.trim();
+  const isNoteUnsaved = noteConflict !== null || (noteStatus === "error" && noteDraft.trim() !== lastSavedNote.current.trim());
   const noteUnsavedRef = useRef(isNoteUnsaved);
 
   useLayoutEffect(() => {
@@ -3064,7 +3081,7 @@ export function BoardWorkspace({
     if (!deviceDraftActiveRef.current || ownerId === null) return;
     const draft = noteDraftRef.current;
     const base = lastSavedNote.current;
-    if (draft.trim() !== base.trim()) writeNoteDraft(board.id, { draft, base, owner: ownerId });
+    if (noteConflictRef.current !== null || draft.trim() !== base.trim()) writeNoteDraft(board.id, { draft, base, owner: ownerId });
     else removeNoteDraft(board.id);
   }, [board.id, ownerId]);
 
@@ -3099,12 +3116,24 @@ export function BoardWorkspace({
     noteRetryableRef.current = retryable;
   }, [cancelNoteRetry]);
 
+  const recordNoteConflict = useCallback((content: string) => {
+    clearTimeout(noteTimerRef.current);
+    noteAbortRef.current?.abort();
+    noteConflictRef.current = content;
+    setNoteConflict(content);
+    resetNoteRetry();
+    setNoteStatus("error");
+    setNoteMessage("These notes changed elsewhere.");
+    persistDeviceDraft();
+  }, [persistDeviceDraft, resetNoteRetry]);
+
   useEffect(() => {
     let mounted = true;
     const flushNote = () => {
       if (!deviceDraftActiveRef.current) return;
       const content = noteDraftRef.current;
       if (content.trim() !== lastSavedNote.current.trim()) persistDeviceDraft();
+      if (noteConflictRef.current !== null) return;
       if (content.trim() === lastSavedNote.current.trim() || content === flushingNoteRef.current) {
         return;
       }
@@ -3123,7 +3152,7 @@ export function BoardWorkspace({
       };
       // No abort signal: this request must survive the autosave cleanup and navigation.
       const promise = appFetch(`/api/boards/${board.slug}/note`, {
-        body: JSON.stringify({ content }),
+        body: JSON.stringify({ content, base: lastSavedNote.current }),
         headers: { "Content-Type": "application/json" },
         method: "PATCH",
         keepalive: true,
@@ -3144,7 +3173,11 @@ export function BoardWorkspace({
             }, 1600);
           }
         } else {
-          const errBody = (await response.json().catch(() => null)) as { message?: string } | null;
+          const errBody = (await response.json().catch(() => null)) as { message?: string; content?: string } | null;
+          if (response.status === 409 && typeof errBody?.content === "string") {
+            if (mounted) recordNoteConflict(errBody.content);
+            return;
+          }
           failFlush(response.status >= 500, formatApiFailure(response, errBody?.message, "Unable to save notes."));
         }
       }).catch((error: unknown) => {
@@ -3167,7 +3200,7 @@ export function BoardWorkspace({
       window.removeEventListener("pagehide", flushNote);
       flushNote();
     };
-  }, [board.slug, persistDeviceDraft, recordNoteFailure, resetNoteRetry, scheduleNoteStatusReset]);
+  }, [board.slug, persistDeviceDraft, recordNoteConflict, recordNoteFailure, resetNoteRetry, scheduleNoteStatusReset]);
 
   const tasksAtDragStartRef = useRef<SerializedTask[] | null>(null);
 
@@ -3239,18 +3272,22 @@ export function BoardWorkspace({
 
   useEscapeLayer(Boolean(subtasksPanelTaskId), 1, () => setSubtasksPanelTaskId(null));
 
-  const saveNote = useCallback(async (content: string, controller: AbortHandle) => {
+  const saveNote = useCallback(async (content: string, controller: AbortHandle, base = lastSavedNote.current) => {
     try {
       const response = await appFetch(`/api/boards/${board.slug}/note`, {
-        body: JSON.stringify({ content }),
+        body: JSON.stringify({ content, base }),
         headers: { "Content-Type": "application/json" },
         method: "PATCH",
         signal: controller.signal,
       });
 
       if (!response.ok) {
-        const errBody = (await response.json().catch(() => null)) as { message?: string } | null;
+        const errBody = (await response.json().catch(() => null)) as { message?: string; content?: string } | null;
         if (!controller.signal.aborted) {
+          if (response.status === 409 && typeof errBody?.content === "string") {
+            recordNoteConflict(errBody.content);
+            return;
+          }
           recordNoteFailure(content, response.status >= 500);
           setNoteStatus(noteDraftRef.current === content ? "error" : "saving");
           setNoteMessage(formatApiFailure(response, errBody?.message, "Unable to save notes."));
@@ -3260,6 +3297,11 @@ export function BoardWorkspace({
       if (controller.signal.aborted) return;
 
       resetNoteRetry();
+      if (noteConflictRef.current !== null && noteDraftRef.current !== content) {
+        setNoteSaveRevision((value) => value + 1);
+      }
+      noteConflictRef.current = null;
+      setNoteConflict(null);
       lastSavedNote.current = content.trim();
       persistDeviceDraft();
       setNoteStatus(noteDraftRef.current === content ? "saved" : "saving");
@@ -3274,10 +3316,30 @@ export function BoardWorkspace({
         setNoteMessage(error instanceof Error ? error.message : "Unable to save notes.");
       }
     }
-  }, [board.slug, persistDeviceDraft, recordNoteFailure, resetNoteRetry, scheduleNoteStatusReset]);
+  }, [board.slug, persistDeviceDraft, recordNoteConflict, recordNoteFailure, resetNoteRetry, scheduleNoteStatusReset]);
+
+  const keepNoteVersion = () => {
+    if (noteRetryRef.current) return;
+    const controller = createAbortHandle();
+    setNoteStatus("saving");
+    const promise = saveNote(noteDraftRef.current, controller, noteConflictRef.current!).finally(() => {
+      noteRetryRef.current = null;
+    });
+    noteRetryRef.current = { controller, promise };
+  };
+
+  const useOtherNoteVersion = () => {
+    const content = noteConflictRef.current!;
+    noteConflictRef.current = null;
+    setNoteConflict(null);
+    lastSavedNote.current = content;
+    changeNoteDraft(content);
+    setNoteStatus("idle");
+    setNoteMessage(null);
+  };
 
   const retryNote = useCallback(() => {
-    if (!deviceDraftActiveRef.current || !noteUnsavedRef.current || noteRetryRef.current || flushingNoteRef.current) return;
+    if (!deviceDraftActiveRef.current || noteConflictRef.current !== null || !noteUnsavedRef.current || noteRetryRef.current || flushingNoteRef.current) return;
     const controller = createAbortHandle();
     setNoteStatus("saving");
     const promise = saveNote(noteDraftRef.current, controller).finally(() => {
@@ -3309,7 +3371,7 @@ export function BoardWorkspace({
   }, [retryNote]);
 
   useEffect(() => {
-    if (!deviceDraftActiveRef.current) return;
+    if (!deviceDraftActiveRef.current || noteConflictRef.current !== null) return;
     if (noteDraft.trim() === lastSavedNote.current.trim() && !noteRetryRef.current) {
       if (!flushingNoteRef.current) {
         setNoteStatus("idle");
@@ -3329,7 +3391,7 @@ export function BoardWorkspace({
       // A newer edit keeps its debounce, then waits for the retry before writing.
       await noteRetryRef.current?.promise;
       await noteFlushPromiseRef.current;
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || noteConflictRef.current !== null) return;
       try {
         await saveNote(content, controller);
       } finally {
@@ -3836,6 +3898,9 @@ export function BoardWorkspace({
             noteMessage={noteMessage}
             noteStatus={noteStatus}
             deviceConflict={deviceConflict !== null}
+            noteConflict={noteConflict !== null}
+            onKeepVersion={keepNoteVersion}
+            onUseOtherVersion={useOtherNoteVersion}
             onRestoreDraft={() => changeNoteDraft(deviceConflict!.draft)}
             onDiscardDraft={() => {
               setDeviceConflict(null);

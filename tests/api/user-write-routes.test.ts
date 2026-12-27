@@ -1,4 +1,5 @@
 import { revalidatePath } from "next/cache";
+import { Client } from "pg";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import { PATCH as patchBoardNote } from "@/app/api/boards/[slug]/note/route";
@@ -282,6 +283,132 @@ describe("user write route handlers", () => {
     });
 
     await expectTooManyRequests(await patchProfile(request));
+  });
+
+  async function noteFixture(stored?: string) {
+    const user = await createTestUser();
+    const board = await createTestBoard(user.id);
+    authenticate(user);
+    if (stored !== undefined) {
+      await prisma.boardNote.create({ data: { id: "note", boardId: board.id, content: stored } });
+    }
+    const save = (content: string, base?: string) => patchBoardNote(
+      jsonRequest(`/api/boards/${board.slug}/note`, { content, base }, { method: "PATCH" }),
+      boardParams(board.slug),
+    );
+    return { board, save };
+  }
+
+  test("matching base saves trimmed content and revalidates the board", async () => {
+    const { board, save } = await noteFixture("Confirmed");
+    const result = await save("  New note \n", " Confirmed ");
+    expect(result.status).toBe(200);
+    await expect(result.json()).resolves.toEqual({ ok: true });
+    expect(await prisma.boardNote.findUnique({ where: { boardId: board.id } })).toMatchObject({ content: "New note" });
+    expect(revalidatePath).toHaveBeenCalledWith(`/boards/${board.slug}`);
+  });
+
+  test("stale base returns 409 with stored text and leaves the whole row unchanged", async () => {
+    const { board, save } = await noteFixture("Newer note");
+    const before = await prisma.boardNote.findUnique({ where: { boardId: board.id } });
+    const result = await save("My draft", "Older note");
+    expect(result.status).toBe(409);
+    await expect(result.json()).resolves.toEqual({ message: "These notes changed elsewhere.", content: "Newer note" });
+    expect(await prisma.boardNote.findUnique({ where: { boardId: board.id } })).toEqual(before);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  test("stale base with already stored content succeeds after a lost response", async () => {
+    const { board, save } = await noteFixture("Already saved");
+    const before = await prisma.boardNote.findUnique({ where: { boardId: board.id } });
+    const result = await save("Already saved", "Old base");
+    expect(result.status).toBe(200);
+    await expect(result.json()).resolves.toEqual({ ok: true });
+    expect(await prisma.boardNote.findUnique({ where: { boardId: board.id } })).toEqual(before);
+  });
+
+  test("empty base creates a first note", async () => {
+    const { board, save } = await noteFixture();
+    expect((await save("First note", "")).status).toBe(200);
+    expect(await prisma.boardNote.findUnique({ where: { boardId: board.id } })).toMatchObject({ content: "First note" });
+  });
+
+  test("nonempty base conflicts with a missing note", async () => {
+    const { board, save } = await noteFixture();
+    const result = await save("First note", "Missing base");
+    expect(result.status).toBe(409);
+    await expect(result.json()).resolves.toEqual({ message: "These notes changed elsewhere.", content: "" });
+    expect(await prisma.boardNote.count({ where: { boardId: board.id } })).toBe(0);
+  });
+
+  test("absent base still overwrites existing notes", async () => {
+    const { board, save } = await noteFixture("Newer note");
+    expect((await save("Unconditional overwrite")).status).toBe(200);
+    expect(await prisma.boardNote.findUnique({ where: { boardId: board.id } })).toMatchObject({ content: "Unconditional overwrite" });
+  });
+
+  test.each([undefined, ""])("base %s preserves another user's board-not-found response", async (base) => {
+    const { board, save } = await noteFixture("Private note");
+    authenticate(await createTestUser({ email: "other@example.test" }));
+    const result = await save("Intruder", base);
+    expect(result.status).toBe(400);
+    await expect(result.json()).resolves.toEqual({ message: "Board not found." });
+    expect(await prisma.boardNote.findUnique({ where: { boardId: board.id } })).toMatchObject({ content: "Private note" });
+  });
+
+  test.each([null, 1, "x".repeat(5001)])("rejects invalid note base %j", async (base) => {
+    const { board } = await noteFixture();
+    const result = await patchBoardNote(
+      jsonRequest(`/api/boards/${board.slug}/note`, { content: "Note", base }, { method: "PATCH" }),
+      boardParams(board.slug),
+    );
+    expect(result.status).toBe(400);
+    expect(await prisma.boardNote.count()).toBe(0);
+  });
+
+  test("simultaneous first saves with the same empty base produce one 200 and one 409", async () => {
+    const { board, save } = await noteFixture();
+    const results = await Promise.all([save("First contender", ""), save("Second contender", "")]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    const stored = await prisma.boardNote.findUniqueOrThrow({ where: { boardId: board.id } });
+    await expect(results.find((r) => r.status === 409)!.json()).resolves.toEqual({ message: "These notes changed elsewhere.", content: stored.content });
+    expect(await prisma.boardNote.count()).toBe(1);
+  });
+
+  test("overlapping saves serialize the base comparison with the write", async () => {
+    const { board, save } = await noteFixture("Shared base");
+    const blocker = new Client({ connectionString: process.env.DATABASE_URL });
+    await blocker.connect();
+    let saves: Promise<Response[]> | undefined;
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query('SELECT "id" FROM "BoardNote" WHERE "boardId" = $1 FOR UPDATE', [board.id]);
+      saves = Promise.all([save("Contender A", "Shared base"), save("Contender B", "Shared base")]);
+      const deadline = Date.now() + 5000;
+      let blocked = 0;
+      while (Date.now() < deadline) {
+        await blocker.query("SELECT pg_stat_clear_snapshot()");
+        const { rows } = await blocker.query<{ count: string }>(`
+          SELECT count(*) FROM pg_stat_activity
+          WHERE datname = current_database() AND pid <> pg_backend_pid()
+            AND wait_event_type = 'Lock'
+            AND (query LIKE '%"Board"%' OR query LIKE '%"BoardNote"%')
+        `);
+        blocked = Number(rows[0].count);
+        if (blocked === 2) break;
+      }
+      expect(blocked).toBe(2);
+      await blocker.query("ROLLBACK");
+      const results = await saves;
+      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+      const stored = await prisma.boardNote.findUniqueOrThrow({ where: { boardId: board.id } });
+      expect(stored.content).toBe(results[0].status === 200 ? "Contender A" : "Contender B");
+      await expect(results.find((r) => r.status === 409)!.json()).resolves.toEqual({ message: "These notes changed elsewhere.", content: stored.content });
+    } finally {
+      await blocker.query("ROLLBACK");
+      await blocker.end();
+      await saves;
+    }
   });
 
   test("PATCH /api/profile returns 400 for an invalid payload", async () => {
