@@ -31,6 +31,7 @@ function response(body: unknown, status = 200) {
 }
 
 beforeEach(() => {
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
   localStorage.clear();
   Object.defineProperty(window, "matchMedia", { configurable: true, writable: true, value: vi.fn((media: string) => ({ matches: false, media, addEventListener: vi.fn(), removeEventListener: vi.fn() })) });
   fetchMock = vi.fn();

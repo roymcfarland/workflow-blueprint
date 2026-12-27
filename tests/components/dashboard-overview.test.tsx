@@ -1504,6 +1504,7 @@ describe("DashboardOverview section reordering", () => {
 
 describe("DashboardOverview request failure messages", () => {
   beforeEach(() => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     fetchMock = vi.fn();
     navigationMock.refresh.mockReset();
     vi.stubGlobal("fetch", fetchMock);
@@ -1511,6 +1512,7 @@ describe("DashboardOverview request failure messages", () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
 test.each(["offline", "signed-out"])("dashboard subtask %s shows a plain message and restores the optimistic toggle", async (kind) => {

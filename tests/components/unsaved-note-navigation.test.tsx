@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ToastProvider } from "@/components/providers/toast-provider";
 import { AppShell } from "@/components/app-shell";
 import { BoardWorkspace } from "@/components/board-workspace";
-import { OFFLINE_MESSAGE, SIGNED_OUT_MESSAGE } from "@/lib/client-fetch";
+import { OFFLINE_MESSAGE, SIGNED_OUT_MESSAGE, UNREACHABLE_MESSAGE } from "@/lib/client-fetch";
 import type { BoardSnapshot } from "@/lib/data";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), setTheme: vi.fn() }));
@@ -80,6 +80,7 @@ async function failSave(content = "Current draft") {
 function account() { fireEvent.click(screen.getByRole("button", { name: "Account menu" })); }
 
 beforeEach(() => {
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
   vi.useFakeTimers();
   vi.clearAllMocks();
   localStorage.clear();
@@ -635,4 +636,29 @@ test("logout 403 shows the sign-out failure and keeps device copies without navi
   await advance(0);
   expect(localStorage.getItem("wb.note-draft.board-alpha")).toBe(current);
   expect(localStorage.getItem("wb.note-draft.other-board")).toBe(other);
+});
+
+
+test("online note failure stays unsaved with the unreachable message and retries on visibilitychange", async () => {
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  await workspace();
+  fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  edit("Online unsaved draft");
+  await advance(800);
+  expect(noteStatus().textContent).toBe(`Not saved. ${UNREACHABLE_MESSAGE}`);
+  expect(screen.queryByText(OFFLINE_MESSAGE)).toBeNull();
+  expect(beforeUnload()).toBe(true);
+  expect((screen.getByPlaceholderText(placeholder) as HTMLTextAreaElement).value).toBe("Online unsaved draft");
+  expect(JSON.parse(localStorage.getItem("wb.note-draft.board-alpha")!).draft).toBe("Online unsaved draft");
+  expect(navigation.push).not.toHaveBeenCalled();
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  fireEvent(document, new Event("visibilitychange"));
+  await advance(0);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(fetchMock.mock.calls[1]).toEqual(["/api/boards/alpha/note", expect.objectContaining({
+    method: "PATCH", body: JSON.stringify({ content: "Online unsaved draft" }),
+  })]);
+  expect(noteStatus().textContent).toBe("Saved");
+  expect(beforeUnload()).toBe(false);
+  expect(localStorage.getItem("wb.note-draft.board-alpha")).toBeNull();
 });

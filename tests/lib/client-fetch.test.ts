@@ -8,17 +8,41 @@ import {
   OFFLINE_MESSAGE,
   RequestFailure,
   SIGNED_OUT_MESSAGE,
+  UNREACHABLE_MESSAGE,
 } from "@/lib/client-fetch";
 
 afterEach(() => vi.unstubAllGlobals());
 
 test("maps TypeError to a recognizable offline error with the original cause", async () => {
+  vi.stubGlobal("navigator", { onLine: false });
   const original = new TypeError("Failed to fetch");
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(original));
   const error = await appFetch("/api/tasks").catch((error: unknown) => error);
   expect(error).toBeInstanceOf(RequestFailure);
   expect(error).toMatchObject({ kind: "offline", message: OFFLINE_MESSAGE, cause: original });
   expect(isRequestFailure(error)).toBe(true);
+});
+
+test.each([true, undefined])("maps TypeError to unreachable with the original cause when onLine is %s", async (onLine) => {
+  vi.stubGlobal("navigator", { onLine });
+  const original = new TypeError("Failed to fetch");
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(original));
+  await expect(appFetch("/api/tasks")).rejects.toMatchObject({
+    kind: "unreachable", message: UNREACHABLE_MESSAGE, cause: original,
+  });
+});
+
+test("maps TypeError to unreachable when navigator is undefined", async () => {
+  vi.stubGlobal("navigator", undefined);
+  const original = new TypeError("Failed to fetch");
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(original));
+  await expect(appFetch("/api/tasks")).rejects.toMatchObject({
+    kind: "unreachable", message: UNREACHABLE_MESSAGE, cause: original,
+  });
+});
+
+test("keeps the exact unreachable message", () => {
+  expect(UNREACHABLE_MESSAGE).toBe("Could not reach the server. That change was not saved. Check your connection and try again.");
 });
 
 test.each([

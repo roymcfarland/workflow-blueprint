@@ -116,8 +116,14 @@ function apiResponse(body: unknown, status = 200) {
 }
 
 
-beforeEach(() => { localStorage.clear(); fetchMock = vi.fn(); vi.stubGlobal("fetch", fetchMock); navigationMock.refresh.mockClear(); });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+beforeEach(() => {
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  localStorage.clear();
+  fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  navigationMock.refresh.mockClear();
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const lists = ["inProgressTasks", "overdueTasks", "dueTodayTasks", "dueSoonTasks", "staleTasks", "recentlyCompletedTasks"] as const;
 test.each(lists)("%s links directly to its task", (list) => {
   const data = dashboardSnapshot({ inProgressTasks: [], [list]: [taskSummary({ title: "Linked task" })] });

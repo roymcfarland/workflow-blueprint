@@ -15,7 +15,7 @@ import { SignUpForm } from "@/components/auth/sign-up-form";
 import { BoardManagement } from "@/components/board-management";
 import { BoardTitleActions } from "@/components/board-title-actions";
 import { ProfileForm } from "@/components/profile-form";
-import { OFFLINE_MESSAGE, SIGNED_OUT_MESSAGE } from "@/lib/client-fetch";
+import { OFFLINE_MESSAGE, SIGNED_OUT_MESSAGE, UNREACHABLE_MESSAGE } from "@/lib/client-fetch";
 
 const mocks = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn(), setTheme: vi.fn(), showToast: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => mocks, usePathname: () => "/dashboard" }));
@@ -30,12 +30,13 @@ class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
 
 let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
   vi.clearAllMocks();
   localStorage.clear();
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const user = { id: "user-1", name: "Alex Test", email: "alex@example.test", themePreference: "day" as const };
 const board = { slug: "launch-plan", name: "Launch Plan", iconKey: "briefcase", id: "board-1", description: null, taskCount: 1, completedTaskCount: 0, accentColor: null };
@@ -80,13 +81,19 @@ const scenarios: Scenario[] = [
 
 for (const scenario of scenarios) {
   describe(scenario.name, () => {
-    test.each(["offline", ...(scenario.auth || scenario.signedOutIsSuccess ? [] : ["signed-out"])])("shows %s in the existing form and remains usable", async (kind) => {
+    test.each(["offline", "unreachable", ...(scenario.auth || scenario.signedOutIsSuccess ? [] : ["signed-out"])])("shows %s in the existing form and remains usable", async (kind) => {
+      vi.spyOn(navigator, "onLine", "get").mockReturnValue(kind !== "offline");
       scenario.prefix?.();
-      if (kind === "offline") fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      if (kind === "offline" || kind === "unreachable") fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
       else fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
       render(scenario.element());
       scenario.submit();
-      expect(await screen.findByText(kind === "offline" ? OFFLINE_MESSAGE : SIGNED_OUT_MESSAGE)).toBeTruthy();
+      if (kind === "unreachable") {
+        expect(await screen.findByText(UNREACHABLE_MESSAGE)).toBeTruthy();
+        expect(screen.queryByText(OFFLINE_MESSAGE)).toBeNull();
+      } else {
+        expect(await screen.findByText(kind === "offline" ? OFFLINE_MESSAGE : SIGNED_OUT_MESSAGE)).toBeTruthy();
+      }
       expect(screen.queryByText("Failed to fetch")).toBeNull();
       for (const value of scenario.retained ?? []) expect(screen.getAllByDisplayValue(value).length).toBeGreaterThan(0);
       scenario.prepareRetry?.();
