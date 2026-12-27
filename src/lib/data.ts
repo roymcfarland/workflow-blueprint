@@ -2009,19 +2009,21 @@ export async function updateBoardNote(userId: string, boardSlug: string, content
   return prisma.$transaction(async (tx) => {
     // Lock the parent even when no note exists. Every note writer takes this lock,
     // so the read/check/upsert is serialized, including concurrent first saves.
+    // NO KEY UPDATE still allows foreign-key checks for task inserts.
     const [board] = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT "id" FROM "Board"
       WHERE "userId" = ${userId} AND "slug" = ${boardSlug}
-      FOR UPDATE
+      FOR NO KEY UPDATE
     `;
     if (!board) throw new Error("Board not found.");
 
     if (base !== undefined) {
       const note = await tx.boardNote.findUnique({ where: { boardId: board.id } });
       const storedContent = note?.content ?? "";
+      const trimmedStoredContent = storedContent.trim();
       // A lost response may be retried after the original write committed.
-      if (storedContent === content) return;
-      if (storedContent !== base) return { content: storedContent };
+      if (trimmedStoredContent === content) return;
+      if (trimmedStoredContent !== base) return { content: storedContent };
     }
 
     await tx.boardNote.upsert({
