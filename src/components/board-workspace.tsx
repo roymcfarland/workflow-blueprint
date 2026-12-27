@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnsavedNoteNavigation } from "@/components/unsaved-note-navigation";
 import { useTimeouts } from "@/lib/use-timeouts";
 
 import { appFetch, isRequestFailure } from "@/lib/client-fetch";
@@ -519,7 +520,7 @@ function NotesPanel({
           <h2 className="blueprint-display text-lg">Notes</h2>
         </div>
         <div className="flex items-center gap-3">
-          <SaveIndicator message={noteMessage} status={noteStatus} />
+          <SaveIndicator message={noteMessage === null ? null : `Not saved. ${noteMessage}`} status={noteMessage === null ? noteStatus : "error"} />
           {/* v8 ignore start */}{onClose ? (
             <button
               aria-label="Hide notes"
@@ -2944,6 +2945,7 @@ export function BoardWorkspace({
   );
   const [subtasksPanelTaskId, setSubtasksPanelTaskId] = useState<string | null>(null);
   const subtasksPanelRef = useRef<HTMLDivElement | null>(null);
+  const { setIsBlocked } = useUnsavedNoteNavigation();
   const [noteDraft, setNoteDraft] = useState(board.noteContent);
   const [noteStatus, setNoteStatus] = useState<SaveStatus>("idle");
   const { schedule: scheduleNoteStatusReset } = useTimeouts<"note">();
@@ -2958,6 +2960,25 @@ export function BoardWorkspace({
   const lastSavedNote = useRef(board.noteContent);
   const noteDraftRef = useRef(noteDraft);
   const flushingNoteRef = useRef<string | null>(null);
+  const noteRetryRef = useRef<{ controller: AbortHandle; promise: Promise<void> } | null>(null);
+  const isNoteUnsaved = noteStatus === "error" && noteDraft !== lastSavedNote.current;
+  const noteUnsavedRef = useRef(isNoteUnsaved);
+
+  useLayoutEffect(() => {
+    noteUnsavedRef.current = isNoteUnsaved;
+    setIsBlocked(isNoteUnsaved);
+    return () => setIsBlocked(false);
+  }, [isNoteUnsaved, setIsBlocked]);
+
+  useEffect(() => {
+    if (!isNoteUnsaved) return;
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => window.removeEventListener("beforeunload", beforeUnload);
+  }, [isNoteUnsaved]);
   const acknowledgedOrderRef = useRef(
     new Map(board.tasks.map((task) => [task.id, taskOrderSignature(task)])),
   );
@@ -3014,6 +3035,7 @@ export function BoardWorkspace({
   }, [noteDraft]);
 
   useEffect(() => {
+    let mounted = true;
     const flushNote = () => {
       const content = noteDraftRef.current;
       if (content === lastSavedNote.current || content === flushingNoteRef.current) {
@@ -3024,6 +3046,7 @@ export function BoardWorkspace({
         clearTimeout(noteTimerRef.current);
       }
       noteAbortRef.current?.abort();
+      noteRetryRef.current?.controller.abort();
       flushingNoteRef.current = content;
       // No abort signal: this request must survive the autosave cleanup and navigation.
       void appFetch(`/api/boards/${board.slug}/note`, {
@@ -3034,6 +3057,13 @@ export function BoardWorkspace({
       }).then((response) => {
         if (response.ok) {
           lastSavedNote.current = content;
+          if (mounted) {
+            setNoteStatus(noteDraftRef.current === content ? "saved" : "saving");
+            setNoteMessage(null);
+            scheduleNoteStatusReset("note", () => {
+              setNoteStatus((status) => (status === "saved" ? "idle" : status));
+            }, 1600);
+          }
         }
       }).catch(() => {
         // Leave the draft dirty so a later pagehide/unmount can retry.
@@ -3046,10 +3076,11 @@ export function BoardWorkspace({
 
     window.addEventListener("pagehide", flushNote);
     return () => {
+      mounted = false;
       window.removeEventListener("pagehide", flushNote);
       flushNote();
     };
-  }, [board.slug]);
+  }, [board.slug, scheduleNoteStatusReset]);
 
   const tasksAtDragStartRef = useRef<SerializedTask[] | null>(null);
 
@@ -3095,71 +3126,94 @@ export function BoardWorkspace({
 
   useEscapeLayer(Boolean(subtasksPanelTaskId), 1, () => setSubtasksPanelTaskId(null));
 
+  const saveNote = useCallback(async (content: string, controller: AbortHandle) => {
+    try {
+      const response = await appFetch(`/api/boards/${board.slug}/note`, {
+        body: JSON.stringify({ content }),
+        headers: { "Content-Type": "application/json" },
+        method: "PATCH",
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        const errBody = (await response.json().catch(() => null)) as { message?: string } | null;
+        if (!controller.signal.aborted) {
+          setNoteStatus(noteDraftRef.current === content ? "error" : "saving");
+          setNoteMessage(formatApiFailure(response, errBody?.message, "Unable to save notes."));
+        }
+        return;
+      }
+      if (controller.signal.aborted) return;
+
+      lastSavedNote.current = content;
+      setNoteStatus(noteDraftRef.current === content ? "saved" : "saving");
+      setNoteMessage(null);
+      scheduleNoteStatusReset("note", () => {
+        setNoteStatus((status) => (status === "saved" ? "idle" : status));
+      }, 1600);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setNoteStatus(noteDraftRef.current === content ? "error" : "saving");
+        setNoteMessage(error instanceof Error ? error.message : "Unable to save notes.");
+      }
+    }
+  }, [board.slug, scheduleNoteStatusReset]);
+
   useEffect(() => {
-    if (noteDraft === lastSavedNote.current) {
+    const retryNote = () => {
+      if (!noteUnsavedRef.current || noteRetryRef.current || flushingNoteRef.current) return;
+      const controller = createAbortHandle();
+      setNoteStatus("saving");
+      const promise = saveNote(noteDraftRef.current, controller).finally(() => {
+        noteRetryRef.current = null;
+      });
+      noteRetryRef.current = { controller, promise };
+    };
+    const retryVisibleNote = () => {
+      if (document.visibilityState === "visible") retryNote();
+    };
+    window.addEventListener("online", retryNote);
+    document.addEventListener("visibilitychange", retryVisibleNote);
+    return () => {
+      window.removeEventListener("online", retryNote);
+      document.removeEventListener("visibilitychange", retryVisibleNote);
+      noteRetryRef.current?.controller.abort();
+    };
+  }, [saveNote]);
+
+  useEffect(() => {
+    if (noteDraft === lastSavedNote.current && !noteRetryRef.current) {
+      if (!flushingNoteRef.current) {
+        setNoteStatus("idle");
+        setNoteMessage(null);
+      }
       return;
     }
-
     setNoteStatus("saving");
-    setNoteMessage(null);
 
-    if (noteTimerRef.current) {
-      clearTimeout(noteTimerRef.current);
-    }
-
+    if (noteTimerRef.current) clearTimeout(noteTimerRef.current);
     noteAbortRef.current?.abort();
-
     const controller = createAbortHandle();
     const content = noteDraft;
     noteAbortRef.current = controller;
 
     noteTimerRef.current = setTimeout(async () => {
+      // A newer edit keeps its debounce, then waits for the retry before writing.
+      await noteRetryRef.current?.promise;
+      if (controller.signal.aborted) return;
       try {
-        const response = await appFetch(`/api/boards/${board.slug}/note`, {
-          body: JSON.stringify({ content }),
-          headers: {
-            "Content-Type": "application/json",
-          },
-          method: "PATCH",
-          signal: controller.signal,
-        });
-
-        if (!response.ok) {
-          const errBody = (await response.json().catch(() => null)) as { message?: string } | null;
-          setNoteStatus("error");
-          setNoteMessage(
-            formatApiFailure(response, errBody?.message, "Unable to save notes."),
-          );
-          return;
-        }
-
-        lastSavedNote.current = content;
-        setNoteStatus("saved");
-        setNoteMessage(null);
-        scheduleNoteStatusReset("note", () => {
-          setNoteStatus((status) => (status === "saved" ? "idle" : status));
-        }, 1600);
-      } catch (error) {
-        if (!controller.signal.aborted) {
-          setNoteStatus("error");
-          setNoteMessage(error instanceof Error ? error.message : "Unable to save notes.");
-        }
+        await saveNote(content, controller);
       } finally {
-        if (noteAbortRef.current === controller) {
-          noteAbortRef.current = null;
-        }
+        if (noteAbortRef.current === controller) noteAbortRef.current = null;
       }
     }, 800);
 
     return () => {
       /* v8 ignore else */
-      if (noteTimerRef.current) {
-        clearTimeout(noteTimerRef.current);
-      }
-
+      if (noteTimerRef.current) clearTimeout(noteTimerRef.current);
       controller.abort();
     };
-  }, [board.slug, noteDraft, scheduleNoteStatusReset]);
+  }, [noteDraft, saveNote]);
 
   const unfilteredGrouped = groupTasks(tasks);
   const grouped = groupTasks(filterTasks(tasks, criteria));

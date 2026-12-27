@@ -700,7 +700,7 @@ describe("BoardWorkspace note autosave", () => {
     });
 
     expect(fetchMock).toHaveBeenCalledOnce();
-    expect(screen.getByRole("status").textContent).toBe("Unable to save notes.");
+    expect(screen.getByRole("status").textContent).toBe("Not saved. Unable to save notes.");
   });
 
   test.each([
@@ -728,7 +728,7 @@ describe("BoardWorkspace note autosave", () => {
     });
 
     expect(fetchMock).toHaveBeenCalledOnce();
-    expect(screen.getByRole("status").textContent).toBe(expected);
+    expect(screen.getByRole("status").textContent).toBe(`Not saved. ${expected}`);
   });
 
   test("throws a clear error when abort support is unavailable", () => {
