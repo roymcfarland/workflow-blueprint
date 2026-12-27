@@ -37,6 +37,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, useTransition, type CSSProperties } from "react";
 
+import { UnsavedNoteProvider, useUnsavedNoteNavigation } from "@/components/unsaved-note-navigation";
 import { BoardIcon } from "@/components/board-icon";
 import { BoardManagement } from "@/components/board-management";
 import { useMenu, useMobileDrawer } from "@/components/blueprint/interaction";
@@ -169,6 +170,7 @@ function SidebarNavigationLink({
   onNavigate: () => void;
   showFullSidebarContent: boolean;
 }) {
+  const { guardNavigation } = useUnsavedNoteNavigation();
   const navItemStyle = getNavItemStyle(item, isActive);
 
   return (
@@ -182,6 +184,7 @@ function SidebarNavigationLink({
         !isActive && "border-transparent text-text-primary hover:bg-surface-control-hover",
       )}
       href={item.href}
+      onNavigate={guardNavigation}
       onClick={onNavigate}
       style={navItemStyle}
     >
@@ -245,7 +248,12 @@ function SortableBoardNavigationLink({
   );
 }
 
-export function AppShell({ boards, children, user }: AppShellProps) {
+export function AppShell(props: AppShellProps) {
+  return <UnsavedNoteProvider><AppShellContent {...props} /></UnsavedNoteProvider>;
+}
+
+function AppShellContent({ boards, children, user }: AppShellProps) {
+  const { confirmLeave, guardNavigation } = useUnsavedNoteNavigation();
   const pathname = usePathname();
   const router = useRouter();
   const { setTheme } = useBlueprintTheme();
@@ -375,6 +383,7 @@ export function AppShell({ boards, children, user }: AppShellProps) {
   };
 
   const handleLogout = () => {
+    if (!confirmLeave()) return;
     startTransition(async () => {
       try {
         await appFetch("/api/auth/sign-out", {
@@ -484,6 +493,7 @@ export function AppShell({ boards, children, user }: AppShellProps) {
                 aria-label="Workflow Blueprint home"
                 className="flex min-w-0 items-center focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
                 href="/dashboard"
+                onNavigate={guardNavigation}
                 onClick={() => setMobileOpen(false)}
               >
                 <h1 className="blueprint-display text-2xl leading-[1] text-text-primary">
@@ -630,6 +640,7 @@ export function AppShell({ boards, children, user }: AppShellProps) {
               <Link
                 className="flex items-center gap-3 rounded-md px-3 py-2 text-sm font-semibold text-text-primary transition hover:bg-surface-control-hover focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
                 href="/profile"
+                onNavigate={guardNavigation}
                 onClick={() => {
                   setAccountMenuOpen(false);
                   setMobileOpen(false);
@@ -643,6 +654,7 @@ export function AppShell({ boards, children, user }: AppShellProps) {
                 <Link
                   className="flex items-center gap-3 rounded-md px-3 py-2 text-sm font-semibold text-text-primary transition hover:bg-surface-control-hover focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
                   href="/admin/invitations"
+                  onNavigate={guardNavigation}
                   onClick={() => {
                     setAccountMenuOpen(false);
                     setMobileOpen(false);
@@ -657,6 +669,7 @@ export function AppShell({ boards, children, user }: AppShellProps) {
                 <Link
                   className="flex items-center gap-3 rounded-md px-3 py-2 text-sm font-semibold text-text-primary transition hover:bg-surface-control-hover focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
                   href="/admin/api-tokens"
+                  onNavigate={guardNavigation}
                   onClick={() => {
                     setAccountMenuOpen(false);
                     setMobileOpen(false);
