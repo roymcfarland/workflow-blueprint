@@ -2970,6 +2970,14 @@ export function BoardWorkspace({
   const [noteSaveRevision, setNoteSaveRevision] = useState(0);
   const [noteStatus, setNoteStatus] = useState<SaveStatus>("idle");
   const { schedule: scheduleNoteStatusReset } = useTimeouts<"note">();
+  const { schedule: scheduleNoteRetry, cancel: cancelNoteRetry } = useTimeouts<"retry">();
+  const [noteFailureCount, setNoteFailureCount] = useState(0);
+  const noteRetryableRef = useRef(false);
+  const resetNoteRetry = useCallback(() => {
+    cancelNoteRetry("retry");
+    setNoteFailureCount(0);
+    noteRetryableRef.current = false;
+  }, [cancelNoteRetry]);
   const { schedule: scheduleTaskStatusReset } = useTimeouts<"task">();
   const [noteMessage, setNoteMessage] = useState<string | null>(null);
   const [taskSaveStatus, setTaskSaveStatus] = useState<SaveStatus>("idle");
@@ -3061,25 +3069,35 @@ export function BoardWorkspace({
   }, [board.id, ownerId]);
 
   const changeNoteDraft = useCallback((value: string) => {
+    resetNoteRetry();
     deviceDraftReadRef.current = true;
     setDeviceConflict(null);
     noteDraftRef.current = value;
     setNoteDraft(value);
     persistDeviceDraft();
-  }, [persistDeviceDraft]);
+  }, [persistDeviceDraft, resetNoteRetry]);
 
   useEffect(() => {
     const cleared = (event: Event) => {
       const boardId = (event as CustomEvent<string | null>).detail;
       if (boardId !== null && boardId !== board.id) return;
       deviceDraftActiveRef.current = false;
+      resetNoteRetry();
       if (noteTimerRef.current) clearTimeout(noteTimerRef.current);
       noteAbortRef.current?.abort();
       noteRetryRef.current?.controller.abort();
     };
     window.addEventListener(NOTE_DRAFTS_CLEARED_EVENT, cleared);
     return () => window.removeEventListener(NOTE_DRAFTS_CLEARED_EVENT, cleared);
-  }, [board.id]);
+  }, [board.id, resetNoteRetry]);
+
+  const recordNoteFailure = useCallback((content: string, retryable: boolean) => {
+    // A failed older request must not advance the schedule for a newer edit.
+    if (noteDraftRef.current !== content) return;
+    cancelNoteRetry("retry");
+    setNoteFailureCount((count) => count + 1);
+    noteRetryableRef.current = retryable;
+  }, [cancelNoteRetry]);
 
   useEffect(() => {
     let mounted = true;
@@ -3097,14 +3115,21 @@ export function BoardWorkspace({
       noteAbortRef.current?.abort();
       noteRetryRef.current?.controller.abort();
       flushingNoteRef.current = content;
+      const failFlush = (retryable: boolean, message: string) => {
+        if (!mounted || noteDraftRef.current !== content) return;
+        recordNoteFailure(content, retryable);
+        setNoteStatus("error");
+        setNoteMessage(message);
+      };
       // No abort signal: this request must survive the autosave cleanup and navigation.
       const promise = appFetch(`/api/boards/${board.slug}/note`, {
         body: JSON.stringify({ content }),
         headers: { "Content-Type": "application/json" },
         method: "PATCH",
         keepalive: true,
-      }).then((response) => {
+      }).then(async (response) => {
         if (response.ok) {
+          resetNoteRetry();
           lastSavedNote.current = content.trim();
           persistDeviceDraft();
           if (mounted) {
@@ -3118,9 +3143,15 @@ export function BoardWorkspace({
               setNoteStatus((status) => (status === "saved" ? "idle" : status));
             }, 1600);
           }
+        } else {
+          const errBody = (await response.json().catch(() => null)) as { message?: string } | null;
+          failFlush(response.status >= 500, formatApiFailure(response, errBody?.message, "Unable to save notes."));
         }
-      }).catch(() => {
-        // Leave the draft dirty so a later pagehide/unmount can retry.
+      }).catch((error: unknown) => {
+        failFlush(
+          isRequestFailure(error) && (error.kind === "unreachable" || error.kind === "offline"),
+          error instanceof Error ? error.message : "Unable to save notes.",
+        );
       }).finally(() => {
         if (flushingNoteRef.current === content) {
           flushingNoteRef.current = null;
@@ -3136,7 +3167,7 @@ export function BoardWorkspace({
       window.removeEventListener("pagehide", flushNote);
       flushNote();
     };
-  }, [board.slug, persistDeviceDraft, scheduleNoteStatusReset]);
+  }, [board.slug, persistDeviceDraft, recordNoteFailure, resetNoteRetry, scheduleNoteStatusReset]);
 
   const tasksAtDragStartRef = useRef<SerializedTask[] | null>(null);
 
@@ -3220,6 +3251,7 @@ export function BoardWorkspace({
       if (!response.ok) {
         const errBody = (await response.json().catch(() => null)) as { message?: string } | null;
         if (!controller.signal.aborted) {
+          recordNoteFailure(content, response.status >= 500);
           setNoteStatus(noteDraftRef.current === content ? "error" : "saving");
           setNoteMessage(formatApiFailure(response, errBody?.message, "Unable to save notes."));
         }
@@ -3227,6 +3259,7 @@ export function BoardWorkspace({
       }
       if (controller.signal.aborted) return;
 
+      resetNoteRetry();
       lastSavedNote.current = content.trim();
       persistDeviceDraft();
       setNoteStatus(noteDraftRef.current === content ? "saved" : "saving");
@@ -3236,22 +3269,33 @@ export function BoardWorkspace({
       }, 1600);
     } catch (error) {
       if (!controller.signal.aborted) {
+        recordNoteFailure(content, isRequestFailure(error) && (error.kind === "unreachable" || error.kind === "offline"));
         setNoteStatus(noteDraftRef.current === content ? "error" : "saving");
         setNoteMessage(error instanceof Error ? error.message : "Unable to save notes.");
       }
     }
-  }, [board.slug, persistDeviceDraft, scheduleNoteStatusReset]);
+  }, [board.slug, persistDeviceDraft, recordNoteFailure, resetNoteRetry, scheduleNoteStatusReset]);
+
+  const retryNote = useCallback(() => {
+    if (!deviceDraftActiveRef.current || !noteUnsavedRef.current || noteRetryRef.current || flushingNoteRef.current) return;
+    const controller = createAbortHandle();
+    setNoteStatus("saving");
+    const promise = saveNote(noteDraftRef.current, controller).finally(() => {
+      noteRetryRef.current = null;
+    });
+    noteRetryRef.current = { controller, promise };
+  }, [saveNote]);
 
   useEffect(() => {
-    const retryNote = () => {
-      if (!deviceDraftActiveRef.current || !noteUnsavedRef.current || noteRetryRef.current || flushingNoteRef.current) return;
-      const controller = createAbortHandle();
-      setNoteStatus("saving");
-      const promise = saveNote(noteDraftRef.current, controller).finally(() => {
-        noteRetryRef.current = null;
-      });
-      noteRetryRef.current = { controller, promise };
-    };
+    if (noteStatus !== "error" || !noteUnsavedRef.current || !noteRetryableRef.current) return;
+    const delay = [10_000, 30_000, 60_000][Math.min(noteFailureCount - 1, 2)];
+    scheduleNoteRetry("retry", () => {
+      if (navigator.onLine === false || document.visibilityState !== "visible") return;
+      retryNote();
+    }, delay);
+  }, [noteFailureCount, noteStatus, retryNote, scheduleNoteRetry]);
+
+  useEffect(() => {
     const retryVisibleNote = () => {
       if (document.visibilityState === "visible") retryNote();
     };
@@ -3262,7 +3306,7 @@ export function BoardWorkspace({
       document.removeEventListener("visibilitychange", retryVisibleNote);
       noteRetryRef.current?.controller.abort();
     };
-  }, [saveNote]);
+  }, [retryNote]);
 
   useEffect(() => {
     if (!deviceDraftActiveRef.current) return;
