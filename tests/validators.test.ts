@@ -11,6 +11,7 @@ import {
   createBoardSchema,
   dashboardReorderSchema,
   labelCreateSchema,
+  noteSchema,
   profileSchema,
   subtaskReorderSchema,
   taskInputSchema,
@@ -21,6 +22,14 @@ import {
 } from "@/lib/validators";
 
 describe("src/lib/validators.ts", () => {
+  test("note base is optional, trimmed and limited to 5000 characters", () => {
+    expect(noteSchema.parse({ content: " note " })).toEqual({ content: "note" });
+    expect(noteSchema.parse({ content: " note ", base: " base \n" })).toEqual({ content: "note", base: "base" });
+    expect(noteSchema.parse({ content: "", base: " " })).toEqual({ content: "", base: "" });
+    expect(noteSchema.parse({ content: "", base: "x".repeat(5000) }).base).toHaveLength(5000);
+    expect(noteSchema.safeParse({ content: "", base: "x".repeat(5001) }).success).toBe(false);
+    expect(noteSchema.safeParse({ content: "", base: null }).success).toBe(false);
+  });
   test("validates admin API token labels", () => {
     const result = adminApiTokenSchema.safeParse({
       label: "  External Consumer  ",

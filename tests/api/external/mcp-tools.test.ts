@@ -428,6 +428,9 @@ describe("external MCP tools", () => {
       slug: "renamed-via-mcp",
     });
 
+    await prisma.boardNote.create({
+      data: { id: randomUUID(), boardId: createdBoard.id, content: "A newer note still overwritten without base" },
+    });
     const noteResult = await executeExternalMcpTool(
       "update_board_note",
       {

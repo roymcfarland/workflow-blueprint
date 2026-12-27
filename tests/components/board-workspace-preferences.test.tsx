@@ -436,7 +436,7 @@ describe("BoardWorkspace note autosave", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/boards/alpha/note", {
       method: "PATCH", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content: "Leaving early" }), keepalive: true,
+      body: JSON.stringify({ content: "Leaving early", base: "" }), keepalive: true,
     });
   });
 
@@ -453,7 +453,7 @@ describe("BoardWorkspace note autosave", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(fetchMock.mock.calls[0][1]).toEqual({
       method: "PATCH", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content: "Hidden page" }), keepalive: true,
+      body: JSON.stringify({ content: "Hidden page", base: "" }), keepalive: true,
     });
     await act(async () => { flush.resolve(new Response(null, { status: 200 })); await flush.promise; });
   });
@@ -521,7 +521,7 @@ describe("BoardWorkspace note autosave", () => {
     fireEvent(window, new Event("pagehide"));
     unmount();
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[1][1].body).toBe(JSON.stringify({ content: "Second hidden draft" }));
+    expect(fetchMock.mock.calls[1][1].body).toBe(JSON.stringify({ content: "Second hidden draft", base: "" }));
     await act(async () => { second.resolve(new Response(null, { status: 200 })); await second.promise; });
   });
 
@@ -543,7 +543,7 @@ describe("BoardWorkspace note autosave", () => {
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/boards/alpha/note",
       expect.objectContaining({
-        body: JSON.stringify({ content: "A decision worth saving" }),
+        body: JSON.stringify({ content: "A decision worth saving", base: "" }),
         method: "PATCH",
       }),
     );
@@ -574,7 +574,7 @@ describe("BoardWorkspace note autosave", () => {
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/boards/alpha/note",
       expect.objectContaining({
-        body: JSON.stringify({ content: "Latest draft" }),
+        body: JSON.stringify({ content: "Latest draft", base: "" }),
         method: "PATCH",
       }),
     );
@@ -749,7 +749,7 @@ describe("BoardWorkspace note autosave", () => {
       ).toThrow("Abort support is unavailable.");
       expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/boards/alpha/note", {
         method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content: "Cannot create an abort handle" }), keepalive: true,
+        body: JSON.stringify({ content: "Cannot create an abort handle", base: "" }), keepalive: true,
       });
     } finally {
       vi.unstubAllGlobals();
@@ -899,7 +899,7 @@ describe("BoardWorkspace device note recovery", () => {
     expect(screen.queryByText(conflictMessage)).toBeNull();
     await advance(800);
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/boards/alpha/note", expect.objectContaining({
-      method: "PATCH", body: JSON.stringify({ content: copy.draft }),
+      method: "PATCH", body: JSON.stringify({ content: copy.draft, base: board.noteContent }),
     }));
     expect(readNoteDraft(board.id)).toBeNull();
     expect(screen.getByText("Saved")).toBeDefined();
@@ -925,7 +925,7 @@ describe("BoardWorkspace device note recovery", () => {
     await advance(800);
     if (action === "Restore draft") {
       expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/boards/alpha/note", expect.objectContaining({
-        method: "PATCH", body: JSON.stringify({ content: copy.draft }),
+        method: "PATCH", body: JSON.stringify({ content: copy.draft, base: board.noteContent }),
       }));
     } else {
       expect(fetchMock).not.toHaveBeenCalled();
@@ -957,7 +957,7 @@ describe("BoardWorkspace device note recovery", () => {
     expect((screen.getByPlaceholderText(notesPlaceholder) as HTMLTextAreaElement).value).toBe(copy.draft);
     await advance(800);
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/boards/renamed-alpha/note", expect.objectContaining({
-      body: JSON.stringify({ content: copy.draft }), method: "PATCH",
+      body: JSON.stringify({ content: copy.draft, base: board.noteContent }), method: "PATCH",
     }));
     expect(readNoteDraft(board.id)).toBeNull();
   });
@@ -979,7 +979,7 @@ describe("BoardWorkspace device note recovery", () => {
     await advance(800);
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock.mock.calls[2]).toEqual(["/api/boards/alpha/note", expect.objectContaining({
-      method: "PATCH", body: JSON.stringify({ content: board.noteContent }),
+      method: "PATCH", body: JSON.stringify({ content: board.noteContent, base: copy.draft }),
     })]);
     expect(screen.getByText("Saved")).toBeDefined();
     expect(readNoteDraft(board.id)).toBeNull();
@@ -1040,7 +1040,7 @@ describe("BoardWorkspace device note recovery", () => {
     await act(async () => { flush.resolve(new Response(null, { status: 200 })); await flush.promise; });
     await advance(800);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[1][1].body).toBe(JSON.stringify({ content: "Latest during flush" }));
+    expect(fetchMock.mock.calls[1][1].body).toBe(JSON.stringify({ content: "Latest during flush", base: copy.draft }));
     expect(screen.getByText("Saved")).toBeDefined();
     expect(readNoteDraft(board.id)).toBeNull();
     await advance(1600);

@@ -2005,26 +2005,31 @@ export async function reorderTasksForUser(userId: string, input: TaskReorderInpu
   ));
 }
 
-export async function updateBoardNote(userId: string, boardSlug: string, content: string) {
-  const board = await findBoardForUser(userId, boardSlug);
+export async function updateBoardNote(userId: string, boardSlug: string, content: string, base?: string) {
+  return prisma.$transaction(async (tx) => {
+    // Lock the parent even when no note exists. Every note writer takes this lock,
+    // so the read/check/upsert is serialized, including concurrent first saves.
+    const [board] = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "Board"
+      WHERE "userId" = ${userId} AND "slug" = ${boardSlug}
+      FOR UPDATE
+    `;
+    if (!board) throw new Error("Board not found.");
 
-  if (!board) {
-    throw new Error("Board not found.");
-  }
+    if (base !== undefined) {
+      const note = await tx.boardNote.findUnique({ where: { boardId: board.id } });
+      const storedContent = note?.content ?? "";
+      // A lost response may be retried after the original write committed.
+      if (storedContent === content) return;
+      if (storedContent !== base) return { content: storedContent };
+    }
 
-  await prisma.boardNote.upsert({
-    where: {
-      boardId: board.id,
-    },
-    create: {
-      id: randomUUID(),
-      boardId: board.id,
-      content,
-    },
-    update: {
-      content,
-    },
-  });
+    await tx.boardNote.upsert({
+      where: { boardId: board.id },
+      create: { id: randomUUID(), boardId: board.id, content },
+      update: { content },
+    });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }
 
 export async function updateUserTheme(userId: string, preference: ThemePreference) {

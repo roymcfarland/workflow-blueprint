@@ -1242,6 +1242,9 @@ describe("external v1 route contracts", () => {
         name: "Board Note Owner",
       });
       const board = await createNamedBoard(owner.id, "Board note", "board-note");
+      await prisma.boardNote.create({
+        data: { id: randomUUID(), boardId: board.id, content: "A newer note still overwritten without base" },
+      });
       const { token } = await createApiToken({
         createdById: owner.id,
         label: "Owner board note writer",

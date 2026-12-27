@@ -33,7 +33,14 @@ export async function PATCH(
   }
 
   try {
-    await updateBoardNote(user.data.id, slug, payload.data.content);
+    const conflict = await updateBoardNote(user.data.id, slug, payload.data.content, payload.data.base);
+
+    if (conflict) {
+      return NextResponse.json(
+        { message: "These notes changed elsewhere.", content: conflict.content },
+        { status: 409 },
+      );
+    }
 
     revalidatePath(`/boards/${slug}`);
 
