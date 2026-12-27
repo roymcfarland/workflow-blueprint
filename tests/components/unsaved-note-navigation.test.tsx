@@ -4,8 +4,10 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import type { AnchorHTMLAttributes, ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { ToastProvider } from "@/components/providers/toast-provider";
 import { AppShell } from "@/components/app-shell";
 import { BoardWorkspace } from "@/components/board-workspace";
+import { OFFLINE_MESSAGE, SIGNED_OUT_MESSAGE } from "@/lib/client-fetch";
 import type { BoardSnapshot } from "@/lib/data";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), setTheme: vi.fn() }));
@@ -32,6 +34,7 @@ const board: BoardSnapshot = {
   iconKey: "briefcase", noteContent: "", tasks: [],
 };
 const user = {
+  id: "user-1",
   avatarLabel: null, email: "alex@example.test", isDemo: false,
   name: "Alex Test", role: "ADMIN" as const, themePreference: "day" as const,
 };
@@ -482,4 +485,154 @@ test.each([200, 500, "offline"] as const)("sign-out %s clears all device copies 
   result.unmount();
   await advance(0);
   expect(localStorage.getItem("wb.note-draft.board-alpha") === null).toBe(status === 200);
+});
+
+
+test.each(["unmount", "pagehide"])("saved padded note sends exactly one PATCH through %s", async (event) => {
+  const result = await workspace();
+  edit("abc ");
+  await advance(800);
+  expect(noteStatus().textContent).toBe("Saved");
+  expect(beforeUnload()).toBe(false);
+  expect(localStorage.getItem("wb.note-draft.board-alpha")).toBeNull();
+  if (event === "unmount") result.unmount();
+  else fireEvent(window, new Event("pagehide"));
+  await advance(0);
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/boards/alpha/note", expect.objectContaining({
+    method: "PATCH", body: JSON.stringify({ content: "abc " }),
+  }));
+});
+
+test("typing only surrounding whitespace after saving sends nothing and writes no copy", async () => {
+  const result = await workspace();
+  edit("abc");
+  await advance(800);
+  fetchMock.mockClear();
+  const writes = vi.spyOn(Storage.prototype, "setItem");
+  edit("  abc ");
+  expect(beforeUnload()).toBe(false);
+  expect(localStorage.getItem("wb.note-draft.board-alpha")).toBeNull();
+  expect(writes).not.toHaveBeenCalled();
+  await advance(800);
+  fireEvent(window, new Event("pagehide"));
+  result.unmount();
+  await advance(0);
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+test("failed padded note edited to its newly confirmed text is not unsaved", async () => {
+  await workspace();
+  await failSave("abc ");
+  expect(beforeUnload()).toBe(true);
+  fireEvent(window, new Event("pagehide"));
+  await advance(0);
+  edit("abc");
+  await advance(800);
+  expect(beforeUnload()).toBe(false);
+  expect(localStorage.getItem("wb.note-draft.board-alpha")).toBeNull();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+test("returning to trimmed confirmed text unblocks navigation during a pending flush", async () => {
+  await workspace();
+  edit("abc");
+  await advance(800);
+  await failSave("Failed newer draft");
+  const flush = deferred();
+  fetchMock.mockImplementationOnce(() => flush.promise);
+  fireEvent(window, new Event("pagehide"));
+  edit(" abc ");
+  expect(beforeUnload()).toBe(false);
+  fireEvent.click(screen.getByRole("link", { name: "Dashboard" }));
+  expect(window.confirm).not.toHaveBeenCalled();
+  expect(navigation.push).toHaveBeenCalledExactlyOnceWith("/dashboard");
+  expect(localStorage.getItem("wb.note-draft.board-alpha")).toBeNull();
+  await act(async () => { flush.resolve(response(500)); await flush.promise; });
+});
+
+test("device copy stores the signed-in user ID and no email", async () => {
+  await workspace();
+  edit("Unsaved owner-tagged note");
+  const raw = localStorage.getItem("wb.note-draft.board-alpha")!;
+  expect(JSON.parse(raw)).toEqual({ draft: "Unsaved owner-tagged note", base: "", owner: user.id });
+  expect(raw).not.toContain(user.email);
+});
+
+test("shell mount removes foreign and ownerless copies before restoring the owner's copy", async () => {
+  const own = JSON.stringify({ draft: "My restored note", base: "", owner: user.id });
+  localStorage.setItem("wb.note-draft.board-alpha", own);
+  localStorage.setItem("wb.note-draft.own-other", own);
+  localStorage.setItem("wb.note-draft.foreign", JSON.stringify({ draft: "Private other note", base: "", owner: "other-user" }));
+  localStorage.setItem("wb.note-draft.ownerless", JSON.stringify({ draft: "Legacy note", base: "" }));
+  localStorage.setItem("unrelated", "keep");
+  render(<ToastProvider><AppShell boards={[]} user={user}><BoardWorkspace board={board} /></AppShell></ToastProvider>);
+  expect(localStorage.getItem("wb.note-draft.board-alpha")).toBe(own);
+  expect(localStorage.getItem("wb.note-draft.own-other")).toBe(own);
+  expect(localStorage.getItem("wb.note-draft.foreign")).toBeNull();
+  expect(localStorage.getItem("wb.note-draft.ownerless")).toBeNull();
+  expect(localStorage.getItem("unrelated")).toBe("keep");
+  await advance(0);
+  expect((screen.getByPlaceholderText(placeholder) as HTMLTextAreaElement).value).toBe("My restored note");
+  expect(screen.getByText("Restored unsaved notes from this device.")).toBeTruthy();
+  await advance(800);
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/boards/alpha/note", expect.objectContaining({
+    method: "PATCH", body: JSON.stringify({ content: "My restored note" }),
+  }));
+  expect(localStorage.getItem("wb.note-draft.board-alpha")).toBeNull();
+  expect(localStorage.getItem("wb.note-draft.own-other")).toBe(own);
+});
+
+test.each([401, 500, "offline"] as const)("logout %s retains the required message, copies and navigation outcome", async (status) => {
+  const result = await workspace();
+  await failSave();
+  localStorage.setItem("wb.note-draft.other-board", JSON.stringify({ draft: "Other", base: "", owner: user.id }));
+  if (status === "offline") fetchMock.mockRejectedValueOnce(new TypeError("offline"));
+  else fetchMock.mockResolvedValueOnce(response(status));
+  vi.mocked(window.confirm).mockReturnValue(true);
+  account();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+  await advance(0);
+  if (status === 401) {
+    expect(screen.queryByText(SIGNED_OUT_MESSAGE)).toBeNull();
+    expect(navigation.push).toHaveBeenCalledExactlyOnceWith("/");
+    expect(navigation.refresh).toHaveBeenCalledOnce();
+    expect(localStorage.getItem("wb.note-draft.board-alpha")).toBeNull();
+    expect(localStorage.getItem("wb.note-draft.other-board")).toBeNull();
+  } else {
+    expect(screen.getByText(status === 500 ? "Unable to sign out." : OFFLINE_MESSAGE).textContent)
+      .toBe(status === 500 ? "Unable to sign out." : OFFLINE_MESSAGE);
+    expect(navigation.push).not.toHaveBeenCalled();
+    expect(navigation.refresh).not.toHaveBeenCalled();
+    expect(localStorage.getItem("wb.note-draft.board-alpha")).not.toBeNull();
+    expect(localStorage.getItem("wb.note-draft.other-board")).not.toBeNull();
+  }
+  fetchMock.mockResolvedValue(response(500));
+  result.unmount();
+  await advance(0);
+  expect(localStorage.getItem("wb.note-draft.board-alpha") === null).toBe(status === 401);
+});
+
+
+test("logout 403 shows the sign-out failure and keeps device copies without navigation", async () => {
+  const result = await workspace();
+  await failSave();
+  const other = JSON.stringify({ draft: "Other", base: "", owner: user.id });
+  localStorage.setItem("wb.note-draft.other-board", other);
+  const current = localStorage.getItem("wb.note-draft.board-alpha");
+  fetchMock.mockResolvedValueOnce(response(403));
+  vi.mocked(window.confirm).mockReturnValue(true);
+  account();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+  await advance(0);
+  expect(screen.getByText("Unable to sign out.").textContent).toBe("Unable to sign out.");
+  expect(screen.queryByText(SIGNED_OUT_MESSAGE)).toBeNull();
+  expect(navigation.push).not.toHaveBeenCalled();
+  expect(navigation.refresh).not.toHaveBeenCalled();
+  expect(localStorage.getItem("wb.note-draft.board-alpha")).toBe(current);
+  expect(localStorage.getItem("wb.note-draft.other-board")).toBe(other);
+  fetchMock.mockResolvedValue(response(500));
+  result.unmount();
+  await advance(0);
+  expect(localStorage.getItem("wb.note-draft.board-alpha")).toBe(current);
+  expect(localStorage.getItem("wb.note-draft.other-board")).toBe(other);
 });

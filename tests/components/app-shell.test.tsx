@@ -52,6 +52,7 @@ const boards: BoardNavItem[] = [
 ];
 
 const user = {
+  id: "user-1",
   avatarLabel: null,
   email: "alex@example.test",
   isDemo: false,

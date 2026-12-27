@@ -2962,7 +2962,7 @@ export function BoardWorkspace({
   );
   const [subtasksPanelTaskId, setSubtasksPanelTaskId] = useState<string | null>(null);
   const subtasksPanelRef = useRef<HTMLDivElement | null>(null);
-  const { setIsBlocked } = useUnsavedNoteNavigation();
+  const { ownerId, setIsBlocked } = useUnsavedNoteNavigation();
   const [noteDraft, setNoteDraft] = useState(board.noteContent);
   const [deviceConflict, setDeviceConflict] = useState<BoardNoteDraft | null>(null);
   const deviceDraftActiveRef = useRef(true);
@@ -2983,7 +2983,7 @@ export function BoardWorkspace({
   const flushingNoteRef = useRef<string | null>(null);
   const noteFlushPromiseRef = useRef<Promise<void> | null>(null);
   const noteRetryRef = useRef<{ controller: AbortHandle; promise: Promise<void> } | null>(null);
-  const isNoteUnsaved = noteStatus === "error" && noteDraft !== lastSavedNote.current;
+  const isNoteUnsaved = noteStatus === "error" && noteDraft.trim() !== lastSavedNote.current.trim();
   const noteUnsavedRef = useRef(isNoteUnsaved);
 
   useLayoutEffect(() => {
@@ -3053,12 +3053,12 @@ export function BoardWorkspace({
   }, [initialTaskId, detailTaskId, archiveMode, viewMode]);
 
   const persistDeviceDraft = useCallback(() => {
-    if (!deviceDraftActiveRef.current) return;
+    if (!deviceDraftActiveRef.current || ownerId === null) return;
     const draft = noteDraftRef.current;
     const base = lastSavedNote.current;
-    if (draft.trim() !== base.trim()) writeNoteDraft(board.id, { draft, base });
+    if (draft.trim() !== base.trim()) writeNoteDraft(board.id, { draft, base, owner: ownerId });
     else removeNoteDraft(board.id);
-  }, [board.id]);
+  }, [board.id, ownerId]);
 
   const changeNoteDraft = useCallback((value: string) => {
     deviceDraftReadRef.current = true;
@@ -3087,7 +3087,7 @@ export function BoardWorkspace({
       if (!deviceDraftActiveRef.current) return;
       const content = noteDraftRef.current;
       if (content.trim() !== lastSavedNote.current.trim()) persistDeviceDraft();
-      if (content === lastSavedNote.current || content === flushingNoteRef.current) {
+      if (content.trim() === lastSavedNote.current.trim() || content === flushingNoteRef.current) {
         return;
       }
 
@@ -3187,6 +3187,10 @@ export function BoardWorkspace({
       deviceDraftReadRef.current = true;
       const copy = readNoteDraft(board.id);
       if (!copy) return;
+      if (copy.owner !== ownerId) {
+        removeNoteDraft(board.id);
+        return;
+      }
       if (copy.draft.trim() === board.noteContent.trim()) {
         removeNoteDraft(board.id);
         return;
@@ -3200,7 +3204,7 @@ export function BoardWorkspace({
       }
     });
     return () => { mounted = false; };
-  }, [board.id, board.noteContent, changeNoteDraft, showToast]);
+  }, [board.id, board.noteContent, changeNoteDraft, ownerId, showToast]);
 
   useEscapeLayer(Boolean(subtasksPanelTaskId), 1, () => setSubtasksPanelTaskId(null));
 
@@ -3262,7 +3266,7 @@ export function BoardWorkspace({
 
   useEffect(() => {
     if (!deviceDraftActiveRef.current) return;
-    if (noteDraft === lastSavedNote.current && !noteRetryRef.current) {
+    if (noteDraft.trim() === lastSavedNote.current.trim() && !noteRetryRef.current) {
       if (!flushingNoteRef.current) {
         setNoteStatus("idle");
         setNoteMessage(null);
