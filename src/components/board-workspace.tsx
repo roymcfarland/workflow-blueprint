@@ -180,7 +180,7 @@ const statusAccentTokens: Record<TaskStatus, string> = {
 
 const kanbanLaneItemClassName = "w-[min(86vw,21rem)] shrink-0 sm:w-80 lg:w-[21rem]";
 
-const activeBoardStatuses: TaskStatus[] = ["ON_DECK", "IN_PROGRESS", "DONE"];
+const activeBoardStatuses: TaskStatus[] = ["ON_DECK", "IN_PROGRESS"];
 const defaultNewTaskStatus: TaskStatus = "ON_DECK";
 
 function getStatusAccentStyle(status: TaskStatus): CSSProperties {
