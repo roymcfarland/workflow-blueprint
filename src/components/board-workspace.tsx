@@ -1,5 +1,7 @@
 "use client";
 
+import { useTimeouts } from "@/lib/use-timeouts";
+
 import { appFetch, isRequestFailure } from "@/lib/client-fetch";
 
 import {
@@ -2944,6 +2946,8 @@ export function BoardWorkspace({
   const subtasksPanelRef = useRef<HTMLDivElement | null>(null);
   const [noteDraft, setNoteDraft] = useState(board.noteContent);
   const [noteStatus, setNoteStatus] = useState<SaveStatus>("idle");
+  const { schedule: scheduleNoteStatusReset } = useTimeouts<"note">();
+  const { schedule: scheduleTaskStatusReset } = useTimeouts<"task">();
   const [noteMessage, setNoteMessage] = useState<string | null>(null);
   const [taskSaveStatus, setTaskSaveStatus] = useState<SaveStatus>("idle");
   const [taskSaveMessage, setTaskSaveMessage] = useState<string | null>(null);
@@ -3132,7 +3136,7 @@ export function BoardWorkspace({
         lastSavedNote.current = content;
         setNoteStatus("saved");
         setNoteMessage(null);
-        setTimeout(() => {
+        scheduleNoteStatusReset("note", () => {
           setNoteStatus((status) => (status === "saved" ? "idle" : status));
         }, 1600);
       } catch (error) {
@@ -3155,7 +3159,7 @@ export function BoardWorkspace({
 
       controller.abort();
     };
-  }, [board.slug, noteDraft]);
+  }, [board.slug, noteDraft, scheduleNoteStatusReset]);
 
   const unfilteredGrouped = groupTasks(tasks);
   const grouped = groupTasks(filterTasks(tasks, criteria));
@@ -3281,7 +3285,7 @@ export function BoardWorkspace({
     }
     setTaskSaveStatus("saved");
     setTaskSaveMessage(taskId ? "Task updated" : "Task created");
-    setTimeout(() => {
+    scheduleTaskStatusReset("task", () => {
       setTaskSaveStatus("idle");
       setTaskSaveMessage(null);
     }, 1800);
@@ -3331,7 +3335,7 @@ export function BoardWorkspace({
     setTasks((current) => current.filter((task) => task.id !== taskId));
     setTaskSaveStatus("saved");
     setTaskSaveMessage("Task removed");
-    setTimeout(() => {
+    scheduleTaskStatusReset("task", () => {
       setTaskSaveStatus("idle");
       setTaskSaveMessage(null);
     }, 1800);
@@ -3415,7 +3419,7 @@ export function BoardWorkspace({
       setTaskSaveMessage(
         error instanceof Error ? error.message : "Unable to reorder tasks.",
       );
-      setTimeout(() => {
+      scheduleTaskStatusReset("task", () => {
         setTaskSaveStatus("idle");
         setTaskSaveMessage(null);
       }, 2400);

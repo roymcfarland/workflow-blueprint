@@ -12,6 +12,8 @@ vi.mock("next/navigation", () => ({
   useRouter: () => routerMock,
 }));
 
+import { expectCancelledOnUnmount, trackTimeoutCallbacks } from "../helpers/timer-callbacks";
+
 import { ProfileForm } from "@/components/profile-form";
 
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -37,10 +39,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.useRealTimers();
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe("ProfileForm", () => {
@@ -120,4 +122,41 @@ describe("ProfileForm", () => {
 
     expect(screen.queryByRole("status")).toBeNull();
   });
+});
+
+
+test("cancels the profile status callback on unmount", async () => {
+  vi.useFakeTimers();
+  const callbacks = trackTimeoutCallbacks(1800);
+  fetchMock.mockResolvedValue(apiResponse({ ok: true }));
+  const { unmount } = renderForm();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(screen.getByRole("status").textContent).toContain("Saved");
+  await expectCancelledOnUnmount(unmount, callbacks);
+});
+
+test("a second profile save gets its full duration", async () => {
+  vi.useFakeTimers();
+  fetchMock.mockImplementation(() => Promise.resolve(apiResponse({ ok: true })));
+  renderForm();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(screen.getByRole("status").textContent).toContain("Saved");
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(routerMock.refresh).toHaveBeenCalledTimes(2);
+  await act(() => vi.advanceTimersByTimeAsync(900));
+  expect(screen.getByRole("status").textContent).toContain("Saved");
+  await act(() => vi.advanceTimersByTimeAsync(899));
+  expect(screen.getByRole("status").textContent).toContain("Saved");
+  await act(() => vi.advanceTimersByTimeAsync(1));
+  expect(screen.queryByRole("status")).toBeNull();
 });
