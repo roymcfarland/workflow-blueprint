@@ -786,6 +786,45 @@ describe("BoardWorkspace device note recovery", () => {
     vi.unstubAllGlobals();
   });
 
+  test.each([
+    { base: "Server note", kind: "matching-base" },
+    { base: "Older server note", kind: "older-base" },
+  ])("foreign $kind copy is removed without restoration, conflict or a request", async ({ base }) => {
+    writeNoteDraft(board.id, { owner: "other-user", draft: "Foreign private draft", base });
+    const result = mount(); // Provider and editor only: no AppShell or shell purge.
+    await advance();
+    expect(readNoteDraft(board.id)).toBeNull();
+    expect(screen.queryByPlaceholderText(notesPlaceholder)).toBeNull();
+    expect(screen.queryByText(restoredMessage)).toBeNull();
+    expect(screen.queryByText(conflictMessage)).toBeNull();
+    fireEvent.click(getNotesToolbarToggle("Show notes"));
+    expect((screen.getByPlaceholderText(notesPlaceholder) as HTMLTextAreaElement).value).toBe(board.noteContent);
+    await advance(800);
+    fireEvent(window, new Event("pagehide"));
+    result.unmount();
+    await advance();
+    expect(readNoteDraft(board.id)).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("a null current owner removes the copy without restoring or offering it", async () => {
+    writeNoteDraft(board.id, copy);
+    // Outside the provider, the navigation context's current owner is null.
+    const result = render(<ToastProvider><BoardWorkspace board={board} /></ToastProvider>);
+    await advance();
+    expect(readNoteDraft(board.id)).toBeNull();
+    expect(screen.queryByPlaceholderText(notesPlaceholder)).toBeNull();
+    expect(screen.queryByText(restoredMessage)).toBeNull();
+    expect(screen.queryByText(conflictMessage)).toBeNull();
+    fireEvent.click(getNotesToolbarToggle("Show notes"));
+    expect((screen.getByPlaceholderText(notesPlaceholder) as HTMLTextAreaElement).value).toBe(board.noteContent);
+    await advance(800);
+    fireEvent(window, new Event("pagehide"));
+    result.unmount();
+    await advance();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   test("every edit writes the current draft and its confirmed base; successful save removes it", async () => {
     await open();
     edit("First edit");

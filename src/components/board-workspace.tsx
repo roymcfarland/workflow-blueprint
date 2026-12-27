@@ -3187,6 +3187,10 @@ export function BoardWorkspace({
       deviceDraftReadRef.current = true;
       const copy = readNoteDraft(board.id);
       if (!copy) return;
+      if (copy.owner !== ownerId) {
+        removeNoteDraft(board.id);
+        return;
+      }
       if (copy.draft.trim() === board.noteContent.trim()) {
         removeNoteDraft(board.id);
         return;
@@ -3200,7 +3204,7 @@ export function BoardWorkspace({
       }
     });
     return () => { mounted = false; };
-  }, [board.id, board.noteContent, changeNoteDraft, showToast]);
+  }, [board.id, board.noteContent, changeNoteDraft, ownerId, showToast]);
 
   useEscapeLayer(Boolean(subtasksPanelTaskId), 1, () => setSubtasksPanelTaskId(null));
 

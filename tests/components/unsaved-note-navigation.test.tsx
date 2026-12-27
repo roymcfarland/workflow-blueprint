@@ -611,3 +611,28 @@ test.each([401, 500, "offline"] as const)("logout %s retains the required messag
   await advance(0);
   expect(localStorage.getItem("wb.note-draft.board-alpha") === null).toBe(status === 401);
 });
+
+
+test("logout 403 shows the sign-out failure and keeps device copies without navigation", async () => {
+  const result = await workspace();
+  await failSave();
+  const other = JSON.stringify({ draft: "Other", base: "", owner: user.id });
+  localStorage.setItem("wb.note-draft.other-board", other);
+  const current = localStorage.getItem("wb.note-draft.board-alpha");
+  fetchMock.mockResolvedValueOnce(response(403));
+  vi.mocked(window.confirm).mockReturnValue(true);
+  account();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+  await advance(0);
+  expect(screen.getByText("Unable to sign out.").textContent).toBe("Unable to sign out.");
+  expect(screen.queryByText(SIGNED_OUT_MESSAGE)).toBeNull();
+  expect(navigation.push).not.toHaveBeenCalled();
+  expect(navigation.refresh).not.toHaveBeenCalled();
+  expect(localStorage.getItem("wb.note-draft.board-alpha")).toBe(current);
+  expect(localStorage.getItem("wb.note-draft.other-board")).toBe(other);
+  fetchMock.mockResolvedValue(response(500));
+  result.unmount();
+  await advance(0);
+  expect(localStorage.getItem("wb.note-draft.board-alpha")).toBe(current);
+  expect(localStorage.getItem("wb.note-draft.other-board")).toBe(other);
+});
