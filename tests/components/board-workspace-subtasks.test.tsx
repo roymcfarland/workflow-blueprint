@@ -153,6 +153,7 @@ function openSubtasksPanel() {
 }
 
 beforeEach(() => {
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
   localStorage.clear();
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
