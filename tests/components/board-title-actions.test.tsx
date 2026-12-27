@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { BoardTitleActions } from "@/components/board-title-actions";
@@ -19,6 +19,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 const board = {
+  id: "board-launch",
   accentColor: null,
   iconKey: "briefcase",
   name: "Launch Plan",
@@ -299,5 +300,23 @@ describe("board edit description", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Try again")).toBeDefined();
     expect(field.value).toBe("Keep this draft");
+  });
+});
+
+describe("device draft cleanup on board deletion", () => {
+  beforeEach(() => { localStorage.clear(); vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); localStorage.clear(); });
+  test.each([200, 500, "offline"] as const)("deletion %s removes only this board's copy, and only on success", async (status) => {
+    localStorage.setItem("wb.note-draft.board-launch", JSON.stringify({ draft: "Draft", base: "" }));
+    localStorage.setItem("wb.note-draft.other-board", JSON.stringify({ draft: "Other", base: "" }));
+    if (status === "offline") fetchMock.mockRejectedValueOnce(new TypeError("offline"));
+    else fetchMock.mockResolvedValueOnce(apiResponse({ message: "Delete failed" }, status));
+    render(<BoardTitleActions board={board} />);
+    openDeleteDialog();
+    fireEvent.click(screen.getByRole("button", { name: "Delete Board" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(localStorage.getItem("wb.note-draft.board-launch") === null).toBe(status === 200);
+    expect(localStorage.getItem("wb.note-draft.other-board")).not.toBeNull();
+    expect(navigationMock.push).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
   });
 });

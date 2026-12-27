@@ -37,6 +37,8 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, useTransition, type CSSProperties } from "react";
 
+import { clearNoteDrafts } from "@/lib/board-note-draft";
+
 import { UnsavedNoteProvider, useUnsavedNoteNavigation } from "@/components/unsaved-note-navigation";
 import { BoardIcon } from "@/components/board-icon";
 import { BoardManagement } from "@/components/board-management";
@@ -386,9 +388,14 @@ function AppShellContent({ boards, children, user }: AppShellProps) {
     if (!confirmLeave()) return;
     startTransition(async () => {
       try {
-        await appFetch("/api/auth/sign-out", {
+        const response = await appFetch("/api/auth/sign-out", {
           method: "POST",
         });
+        if (!response.ok) {
+          setBoardReorderError("Unable to sign out.");
+          return;
+        }
+        clearNoteDrafts();
       } catch (error) {
         if (!isRequestFailure(error)) throw error;
         setBoardReorderError(error.message);

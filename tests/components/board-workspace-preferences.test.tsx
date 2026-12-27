@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 
+import { ToastProvider } from "@/components/providers/toast-provider";
+import { clearNoteDrafts, readNoteDraft, writeNoteDraft } from "@/lib/board-note-draft";
+
 import { BoardWorkspace } from "@/components/board-workspace";
 import type { BoardSnapshot, SerializedTask } from "@/lib/data";
 
@@ -751,4 +754,257 @@ describe("BoardWorkspace note autosave", () => {
       vi.unstubAllGlobals();
     }
   });
+});
+
+describe("BoardWorkspace device note recovery", () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+  const conflictMessage = "An unsaved draft from this device was not restored because these notes changed elsewhere.";
+  const restoredMessage = "Restored unsaved notes from this device.";
+  const copy = { draft: "Device draft", base: "Server note" };
+  const board = { ...boardSnapshot(), noteContent: "Server note" };
+  async function advance(ms = 0) { await act(() => vi.advanceTimersByTimeAsync(ms)); }
+  function edit(value: string) { fireEvent.change(screen.getByPlaceholderText(notesPlaceholder), { target: { value } }); }
+  function mount(snapshot = board) {
+    return render(<ToastProvider><BoardWorkspace board={snapshot} /></ToastProvider>);
+  }
+  async function open() {
+    const result = mount();
+    await advance();
+    fireEvent.click(getNotesToolbarToggle("Show notes"));
+    return result;
+  }
+  beforeEach(() => {
+    vi.useFakeTimers();
+    fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response(null, { status: 200 })));
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(async () => {
+    cleanup();
+    await advance();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  test("every edit writes the current draft and its confirmed base; successful save removes it", async () => {
+    await open();
+    edit("First edit");
+    expect(readNoteDraft(board.id)).toEqual({ draft: "First edit", base: "Server note" });
+    edit("Latest edit");
+    expect(readNoteDraft(board.id)).toEqual({ draft: "Latest edit", base: "Server note" });
+    await advance(799);
+    expect(fetchMock).not.toHaveBeenCalled();
+    await advance(1);
+    expect(readNoteDraft(board.id)).toBeNull();
+    expect(screen.getByText("Saved")).toBeDefined();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("a failed save retains the copy; returning to confirmed text removes it without another request", async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 500 }));
+    await open();
+    edit(copy.draft);
+    await advance(800);
+    expect(readNoteDraft(board.id)).toEqual(copy);
+    expect(screen.getByText("Not saved. Unable to save notes.")).toBeDefined();
+    edit(copy.base);
+    expect(readNoteDraft(board.id)).toBeNull();
+    await advance(800);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([200, 500])("unmount writes the copy and a %s flush removes it only on success", async (status) => {
+    const flush = deferred<Response>();
+    fetchMock.mockImplementationOnce(() => flush.promise);
+    const { unmount } = await open();
+    edit(copy.draft);
+    localStorage.removeItem(`wb.note-draft.${board.id}`);
+    unmount();
+    expect(readNoteDraft(board.id)).toEqual(copy);
+    await act(async () => { flush.resolve(new Response(null, { status })); await flush.promise; });
+    expect(readNoteDraft(board.id)).toEqual(status === 200 ? null : copy);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("pagehide rewrites a dirty copy if storage was cleared", async () => {
+    await open();
+    edit(copy.draft);
+    localStorage.removeItem(`wb.note-draft.${board.id}`);
+    fireEvent(window, new Event("pagehide"));
+    expect(readNoteDraft(board.id)).toEqual(copy);
+    await advance();
+    expect(readNoteDraft(board.id)).toBeNull();
+  });
+
+  test("reads after mount and silently removes a copy equal to trimmed server text", async () => {
+    writeNoteDraft(board.id, { draft: "  Server note \n", base: "Old base" });
+    const getItem = vi.spyOn(Storage.prototype, "getItem");
+    mount();
+    expect(getItem).not.toHaveBeenCalledWith(`wb.note-draft.${board.id}`);
+    expect(screen.queryByPlaceholderText(notesPlaceholder)).toBeNull();
+    await advance();
+    expect(readNoteDraft(board.id)).toBeNull();
+    expect(screen.queryByText(restoredMessage)).toBeNull();
+    expect(screen.queryByText(conflictMessage)).toBeNull();
+    expect(screen.queryByPlaceholderText(notesPlaceholder)).toBeNull();
+    await advance(800);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("matching trimmed base restores, opens notes, toasts, and autosaves", async () => {
+    writeNoteDraft(board.id, { draft: copy.draft, base: "  Server note\n" });
+    mount();
+    await advance();
+    expect((screen.getByPlaceholderText(notesPlaceholder) as HTMLTextAreaElement).value).toBe(copy.draft);
+    expect(screen.getByText(restoredMessage)).toBeDefined();
+    expect(screen.queryByText(conflictMessage)).toBeNull();
+    await advance(800);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/boards/alpha/note", expect.objectContaining({
+      method: "PATCH", body: JSON.stringify({ content: copy.draft }),
+    }));
+    expect(readNoteDraft(board.id)).toBeNull();
+    expect(screen.getByText("Saved")).toBeDefined();
+  });
+
+  test.each(["Restore draft", "Discard draft"])("changed base keeps server text and waits for %s", async (action) => {
+    writeNoteDraft(board.id, { ...copy, base: "Older notes" });
+    const result = mount();
+    await advance();
+    expect((screen.getByPlaceholderText(notesPlaceholder) as HTMLTextAreaElement).value).toBe(board.noteContent);
+    expect(screen.getByText(conflictMessage)).toBeDefined();
+    expect(screen.queryByText(restoredMessage)).toBeNull();
+    await advance(800);
+    expect(fetchMock).not.toHaveBeenCalled();
+    // An unresolved conflict survives pagehide and a remount.
+    fireEvent(window, new Event("pagehide"));
+    result.unmount();
+    expect(readNoteDraft(board.id)).toEqual({ ...copy, base: "Older notes" });
+    mount();
+    await advance();
+    fireEvent.click(screen.getByRole("button", { name: action }));
+    expect(screen.queryByText(conflictMessage)).toBeNull();
+    await advance(800);
+    if (action === "Restore draft") {
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/boards/alpha/note", expect.objectContaining({
+        method: "PATCH", body: JSON.stringify({ content: copy.draft }),
+      }));
+    } else {
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect((screen.getByPlaceholderText(notesPlaceholder) as HTMLTextAreaElement).value).toBe(board.noteContent);
+    }
+    expect(readNoteDraft(board.id)).toBeNull();
+  });
+
+  test("without a device copy the panel stays closed and no toast or request appears", async () => {
+    mount();
+    await advance(800);
+    expect(screen.queryByPlaceholderText(notesPlaceholder)).toBeNull();
+    expect(screen.queryByText(restoredMessage)).toBeNull();
+    expect(screen.queryByText(conflictMessage)).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("remount after a slug-changing rename restores by ID and saves to the new slug", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 500 }));
+    const first = await open();
+    edit(copy.draft);
+    first.unmount();
+    await advance();
+    expect(readNoteDraft(board.id)).toEqual(copy);
+    fetchMock.mockClear();
+    mount({ ...board, slug: "renamed-alpha" });
+    await advance();
+    expect(screen.getByText(restoredMessage)).toBeDefined();
+    expect((screen.getByPlaceholderText(notesPlaceholder) as HTMLTextAreaElement).value).toBe(copy.draft);
+    await advance(800);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/boards/renamed-alpha/note", expect.objectContaining({
+      body: JSON.stringify({ content: copy.draft }), method: "PATCH",
+    }));
+    expect(readNoteDraft(board.id)).toBeNull();
+  });
+
+  test("an older flush success saves the current reverted draft exactly once and ends saved", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 500 }));
+    await open();
+    edit(copy.draft);
+    await advance(800);
+    const flush = deferred<Response>();
+    fetchMock.mockImplementationOnce(() => flush.promise);
+    fireEvent(window, new Event("pagehide"));
+    edit(board.noteContent);
+    expect(readNoteDraft(board.id)).toBeNull();
+    await advance(800);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await act(async () => { flush.resolve(new Response(null, { status: 200 })); await flush.promise; });
+    expect(readNoteDraft(board.id)).toEqual({ draft: board.noteContent, base: copy.draft });
+    await advance(800);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[2]).toEqual(["/api/boards/alpha/note", expect.objectContaining({
+      method: "PATCH", body: JSON.stringify({ content: board.noteContent }),
+    })]);
+    expect(screen.getByText("Saved")).toBeDefined();
+    expect(readNoteDraft(board.id)).toBeNull();
+    await advance(2400);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  test.each([undefined, "board-alpha"])("successful cleanup for %s is not undone by unmount or a pending flush", async (boardId) => {
+    const flush = deferred<Response>();
+    fetchMock.mockImplementationOnce(() => flush.promise);
+    const result = await open();
+    edit(copy.draft);
+    fireEvent(window, new Event("pagehide"));
+    act(() => clearNoteDrafts("other-board"));
+    expect(readNoteDraft(board.id)).toEqual(copy);
+    act(() => clearNoteDrafts(boardId));
+    expect(readNoteDraft(board.id)).toBeNull();
+    result.unmount();
+    await act(async () => { flush.resolve(new Response(null, { status: 200 })); await flush.promise; });
+    expect(readNoteDraft(board.id)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  test("clearing an idle editor cancels no timer and never recreates a copy", async () => {
+    const result = await open();
+    act(() => clearNoteDrafts());
+    fireEvent(window, new Event("online"));
+    result.unmount();
+    await advance(800);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(readNoteDraft(board.id)).toBeNull();
+  });
+
+  test("cleanup while a flush is pending prevents queued saves in a mounted editor", async () => {
+    const flush = deferred<Response>();
+    fetchMock.mockImplementationOnce(() => flush.promise);
+    await open();
+    edit(copy.draft);
+    fireEvent(window, new Event("pagehide"));
+    edit("Newer draft");
+    await advance(800);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    act(() => clearNoteDrafts());
+    await act(async () => { flush.resolve(new Response(null, { status: 200 })); await flush.promise; });
+    await advance(800);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(readNoteDraft(board.id)).toBeNull();
+  });
+
+  test("an edit during a pagehide flush waits and saves the latest draft just once", async () => {
+    const flush = deferred<Response>();
+    fetchMock.mockImplementationOnce(() => flush.promise);
+    await open();
+    edit(copy.draft);
+    fireEvent(window, new Event("pagehide"));
+    edit("Latest during flush");
+    await advance(800);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => { flush.resolve(new Response(null, { status: 200 })); await flush.promise; });
+    await advance(800);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][1].body).toBe(JSON.stringify({ content: "Latest during flush" }));
+    expect(screen.getByText("Saved")).toBeDefined();
+    expect(readNoteDraft(board.id)).toBeNull();
+    await advance(1600);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
 });
