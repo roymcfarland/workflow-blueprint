@@ -21,7 +21,7 @@ export function startOfTodayUtc() {
 }
 
 export function isOverdue(task: SerializedTask) {
-  if (!task.dueDate || task.completedAt || !["ON_DECK", "IN_PROGRESS", "DONE"].includes(task.status)) {
+  if (!task.dueDate || task.completedAt || !["ON_DECK", "IN_PROGRESS"].includes(task.status)) {
     return false;
   }
   return new Date(task.dueDate) < startOfTodayUtc();

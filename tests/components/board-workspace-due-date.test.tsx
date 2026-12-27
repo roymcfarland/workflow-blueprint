@@ -132,6 +132,48 @@ afterEach(() => {
 });
 
 describe("BoardWorkspace due date badges", () => {
+  test.each([null, "2026-08-19T12:00:00.000Z"])(
+    "a Done task with completedAt=%s never receives overdue styling",
+    (completedAt) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(2026, 7, 20, 12));
+
+      render(
+        <BoardWorkspace
+          board={boardSnapshot(task({
+            status: "DONE", completedAt, dueDate: "2026-08-19T00:00:00.000Z",
+          }))}
+        />,
+      );
+
+      const badge = screen.getByText("Aug 19");
+      expect(badge.className).toContain("border-line-soft");
+      expect(badge.className).not.toMatch(/border-danger|bg-danger-soft|text-danger/);
+      expect(badge.className).not.toMatch(/border-accent|bg-accent-soft/);
+    },
+  );
+
+  test.each([null, "2026-08-19T12:00:00.000Z"])(
+    "a Done task with completedAt=%s due three days ahead never receives due-soon styling",
+    (completedAt) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(2026, 7, 20, 12));
+
+      render(
+        <BoardWorkspace
+          board={boardSnapshot(task({
+            status: "DONE", completedAt, dueDate: "2026-08-23T00:00:00.000Z",
+          }))}
+        />,
+      );
+
+      const badge = screen.getByText("Aug 23");
+      expect(badge.className).toContain("border-line-soft");
+      expect(badge.className).not.toMatch(/border-accent|bg-accent-soft/);
+      expect(badge.className).not.toMatch(/border-danger|bg-danger-soft|text-danger/);
+    },
+  );
+
   test("an overdue active task shows its due date in red", () => {
     render(
       <BoardWorkspace

@@ -37,7 +37,7 @@ test("null descriptions and absent labels are searchable without throwing", () =
   expect(filterTasks([task()], criteria({ label: "missing" }))).toEqual([]);
 });
 test.each([
-  ["overdue", ["yesterday", "old-done-unfinished"]],
+  ["overdue", ["yesterday"]],
   ["today", ["today", "completed"]],
   ["next7", ["today", "six", "completed"]],
   ["none", ["undated"]],
