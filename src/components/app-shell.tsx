@@ -37,7 +37,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, useTransition, type CSSProperties } from "react";
 
-import { clearNoteDrafts } from "@/lib/board-note-draft";
+import { clearNoteDrafts, purgeNoteDrafts } from "@/lib/board-note-draft";
 
 import { UnsavedNoteProvider, useUnsavedNoteNavigation } from "@/components/unsaved-note-navigation";
 import { BoardIcon } from "@/components/board-icon";
@@ -57,6 +57,7 @@ import {
 import { cn } from "@/lib/utils";
 
 type ShellUser = {
+  id: string;
   avatarLabel: string | null;
   email: string;
   isDemo: boolean;
@@ -251,7 +252,8 @@ function SortableBoardNavigationLink({
 }
 
 export function AppShell(props: AppShellProps) {
-  return <UnsavedNoteProvider><AppShellContent {...props} /></UnsavedNoteProvider>;
+  useEffect(() => { purgeNoteDrafts(props.user.id); }, [props.user.id]);
+  return <UnsavedNoteProvider ownerId={props.user.id}><AppShellContent {...props} /></UnsavedNoteProvider>;
 }
 
 function AppShellContent({ boards, children, user }: AppShellProps) {
@@ -390,8 +392,8 @@ function AppShellContent({ boards, children, user }: AppShellProps) {
       try {
         const response = await appFetch("/api/auth/sign-out", {
           method: "POST",
-        });
-        if (!response.ok) {
+        }, { signedOutOn401: false });
+        if (!response.ok && response.status !== 401) {
           setBoardReorderError("Unable to sign out.");
           return;
         }

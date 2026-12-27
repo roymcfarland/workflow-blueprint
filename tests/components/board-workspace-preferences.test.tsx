@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 
 import { ToastProvider } from "@/components/providers/toast-provider";
+import { UnsavedNoteProvider } from "@/components/unsaved-note-navigation";
 import { clearNoteDrafts, readNoteDraft, writeNoteDraft } from "@/lib/board-note-draft";
 
 import { BoardWorkspace } from "@/components/board-workspace";
@@ -760,12 +761,12 @@ describe("BoardWorkspace device note recovery", () => {
   let fetchMock: ReturnType<typeof vi.fn>;
   const conflictMessage = "An unsaved draft from this device was not restored because these notes changed elsewhere.";
   const restoredMessage = "Restored unsaved notes from this device.";
-  const copy = { draft: "Device draft", base: "Server note" };
+  const copy = { owner: "user-1", draft: "Device draft", base: "Server note" };
   const board = { ...boardSnapshot(), noteContent: "Server note" };
   async function advance(ms = 0) { await act(() => vi.advanceTimersByTimeAsync(ms)); }
   function edit(value: string) { fireEvent.change(screen.getByPlaceholderText(notesPlaceholder), { target: { value } }); }
   function mount(snapshot = board) {
-    return render(<ToastProvider><BoardWorkspace board={snapshot} /></ToastProvider>);
+    return render(<UnsavedNoteProvider ownerId={copy.owner}><ToastProvider><BoardWorkspace board={snapshot} /></ToastProvider></UnsavedNoteProvider>);
   }
   async function open() {
     const result = mount();
@@ -788,9 +789,9 @@ describe("BoardWorkspace device note recovery", () => {
   test("every edit writes the current draft and its confirmed base; successful save removes it", async () => {
     await open();
     edit("First edit");
-    expect(readNoteDraft(board.id)).toEqual({ draft: "First edit", base: "Server note" });
+    expect(readNoteDraft(board.id)).toEqual({ owner: copy.owner, draft: "First edit", base: "Server note" });
     edit("Latest edit");
-    expect(readNoteDraft(board.id)).toEqual({ draft: "Latest edit", base: "Server note" });
+    expect(readNoteDraft(board.id)).toEqual({ owner: copy.owner, draft: "Latest edit", base: "Server note" });
     await advance(799);
     expect(fetchMock).not.toHaveBeenCalled();
     await advance(1);
@@ -836,7 +837,7 @@ describe("BoardWorkspace device note recovery", () => {
   });
 
   test("reads after mount and silently removes a copy equal to trimmed server text", async () => {
-    writeNoteDraft(board.id, { draft: "  Server note \n", base: "Old base" });
+    writeNoteDraft(board.id, { owner: copy.owner, draft: "  Server note \n", base: "Old base" });
     const getItem = vi.spyOn(Storage.prototype, "getItem");
     mount();
     expect(getItem).not.toHaveBeenCalledWith(`wb.note-draft.${board.id}`);
@@ -851,7 +852,7 @@ describe("BoardWorkspace device note recovery", () => {
   });
 
   test("matching trimmed base restores, opens notes, toasts, and autosaves", async () => {
-    writeNoteDraft(board.id, { draft: copy.draft, base: "  Server note\n" });
+    writeNoteDraft(board.id, { owner: copy.owner, draft: copy.draft, base: "  Server note\n" });
     mount();
     await advance();
     expect((screen.getByPlaceholderText(notesPlaceholder) as HTMLTextAreaElement).value).toBe(copy.draft);
@@ -935,7 +936,7 @@ describe("BoardWorkspace device note recovery", () => {
     await advance(800);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     await act(async () => { flush.resolve(new Response(null, { status: 200 })); await flush.promise; });
-    expect(readNoteDraft(board.id)).toEqual({ draft: board.noteContent, base: copy.draft });
+    expect(readNoteDraft(board.id)).toEqual({ owner: copy.owner, draft: board.noteContent, base: copy.draft });
     await advance(800);
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock.mock.calls[2]).toEqual(["/api/boards/alpha/note", expect.objectContaining({

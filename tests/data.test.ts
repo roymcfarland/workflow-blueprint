@@ -1545,6 +1545,7 @@ describe("src/lib/data.ts", () => {
 
     expect(updated.accentColor).toBe("#2f9f85");
     await expect(getShellSnapshot(user.id)).resolves.toMatchObject({
+      user: { id: user.id },
       boards: [
         {
           accentColor: "#2f9f85",

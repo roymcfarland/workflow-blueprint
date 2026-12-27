@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Component, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -37,7 +37,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-const user = { name: "Alex Test", email: "alex@example.test", themePreference: "day" as const };
+const user = { id: "user-1", name: "Alex Test", email: "alex@example.test", themePreference: "day" as const };
 const board = { slug: "launch-plan", name: "Launch Plan", iconKey: "briefcase", id: "board-1", description: null, taskCount: 1, completedTaskCount: 0, accentColor: null };
 const invitation = { id: "invite-1", email: "guest@example.test", createdAt: "2026-06-24T12:00:00Z", expiresAt: "2026-06-30T12:00:00Z", acceptedAt: null, acceptedBy: null, revokedAt: null, status: "PENDING" as const, invitedBy: user };
 const token = { id: "token-1", label: "Ops agent", prefix: "wbp_test", createdAt: "2026-06-24T12:00:00Z", lastUsedAt: null, expiresAt: null, revokedAt: null, scopes: ["TASKS_READ" as const], status: "ACTIVE" as const, createdBy: user };
@@ -53,6 +53,7 @@ type Scenario = {
   retained?: string[];
   ready: string | RegExp;
   auth?: boolean;
+  signedOutIsSuccess?: boolean;
   prefix?: () => void;
   rollback?: () => void;
   prepareRetry?: () => void;
@@ -74,12 +75,12 @@ const scenarios: Scenario[] = [
   { name: "api-tokens-admin revoke", element: () => <ApiTokensAdmin initialApiTokens={[token]} />, submit: () => click("Revoke"), ready: "Revoke" },
   { name: "api-tokens-admin refresh", prepareRetry: () => fill("Label", "Retry token"), element: () => <ApiTokensAdmin initialApiTokens={[]} />, prefix: () => { fetchMock.mockResolvedValueOnce(response({ token: "wbp_secret" })); }, submit: () => { fill("Label", "Draft token"); click(/create token/i); }, ready: /create token/i },
   { name: "app-shell theme", element: () => <AppShell boards={[]} user={{ ...user, avatarLabel: null, isDemo: false, role: "USER" }}><p>Content</p></AppShell>, submit: () => { click("Account menu"); click("Night"); }, ready: "Night", rollback: () => expect(mocks.setTheme).toHaveBeenLastCalledWith("day") },
-  { name: "app-shell logout", element: () => <AppShell boards={[]} user={{ ...user, avatarLabel: null, isDemo: false, role: "USER" }}><p>Content</p></AppShell>, submit: () => { click("Account menu"); fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" })); }, ready: "Account menu" },
+  { name: "app-shell logout", signedOutIsSuccess: true, element: () => <AppShell boards={[]} user={{ ...user, avatarLabel: null, isDemo: false, role: "USER" }}><p>Content</p></AppShell>, submit: () => { click("Account menu"); fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" })); }, ready: "Account menu" },
 ];
 
 for (const scenario of scenarios) {
   describe(scenario.name, () => {
-    test.each(["offline", ...(scenario.auth ? [] : ["signed-out"])])("shows %s in the existing form and remains usable", async (kind) => {
+    test.each(["offline", ...(scenario.auth || scenario.signedOutIsSuccess ? [] : ["signed-out"])])("shows %s in the existing form and remains usable", async (kind) => {
       scenario.prefix?.();
       if (kind === "offline") fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
       else fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
@@ -116,3 +117,25 @@ for (const scenario of scenarios) {
     });
   });
 }
+
+
+test("logout with an expired session clears every device copy and returns home", async () => {
+  vi.useFakeTimers();
+  try {
+    render(<AppShell boards={[]} user={{ ...user, avatarLabel: null, isDemo: false, role: "USER" }}><p>Content</p></AppShell>);
+    localStorage.setItem("wb.note-draft.board-1", JSON.stringify({ draft: "Draft", base: "", owner: user.id }));
+    localStorage.setItem("wb.note-draft.board-2", JSON.stringify({ draft: "Other", base: "", owner: user.id }));
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    click("Account menu");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(mocks.push).toHaveBeenCalledExactlyOnceWith("/");
+    expect(screen.queryByText(SIGNED_OUT_MESSAGE)).toBeNull();
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(localStorage.getItem("wb.note-draft.board-1")).toBeNull();
+    expect(localStorage.getItem("wb.note-draft.board-2")).toBeNull();
+  } finally {
+    cleanup();
+    vi.useRealTimers();
+  }
+});
