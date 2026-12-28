@@ -452,6 +452,143 @@ describe("withSerializationRetry", () => {
   });
 });
 
+describe("child deletion deadlock retry", () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    await resetDatabase();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function interceptTransactions() {
+    const run = prisma.$transaction.bind(prisma);
+    const transaction = vi.fn((...args: Parameters<typeof prisma.$transaction>) => run(...args));
+    const client = new Proxy(prisma, {
+      get(target, property) {
+        return property === "$transaction" ? transaction : Reflect.get(target, property);
+      },
+    });
+    vi.spyOn(db, "prisma", "get").mockReturnValue(client);
+    return transaction;
+  }
+
+  const cases = [
+    {
+      name: "deleteSubtaskForUser",
+      notFound: "Subtask not found.",
+      remove: deleteSubtaskForUser,
+      create: (taskId: string) => prisma.subtask.create({
+        data: { id: randomUUID(), taskId, title: "Delete this subtask", sortOrder: 1 },
+      }),
+      find: (id: string) => prisma.subtask.findUnique({ where: { id } }),
+      competingDelete: (id: string) => prisma.subtask.delete({ where: { id } }),
+      storageCalls: 0,
+    },
+    {
+      name: "deleteChecklistItemForUser",
+      notFound: "Checklist item not found.",
+      remove: deleteChecklistItemForUser,
+      create: (taskId: string) => prisma.checklistItem.create({
+        data: { id: randomUUID(), taskId, text: "Delete this item", sortOrder: 0 },
+      }),
+      find: (id: string) => prisma.checklistItem.findUnique({ where: { id } }),
+      competingDelete: (id: string) => prisma.checklistItem.delete({ where: { id } }),
+      storageCalls: 0,
+    },
+    {
+      name: "deleteLabelForUser",
+      notFound: "Label not found.",
+      remove: deleteLabelForUser,
+      create: (taskId: string) => prisma.taskLabel.create({
+        data: { id: randomUUID(), taskId, text: "Delete this label", color: labelColorPalette[0], sortOrder: 0 },
+      }),
+      find: (id: string) => prisma.taskLabel.findUnique({ where: { id } }),
+      competingDelete: (id: string) => prisma.taskLabel.delete({ where: { id } }),
+      storageCalls: 0,
+    },
+    {
+      name: "deleteAttachmentForUser",
+      notFound: "Attachment not found.",
+      remove: deleteAttachmentForUser,
+      create: (taskId: string) => prisma.attachment.create({
+        data: { id: randomUUID(), taskId, ...attachmentInput(taskId) },
+      }),
+      find: (id: string) => prisma.attachment.findUnique({ where: { id } }),
+      competingDelete: (id: string) => prisma.attachment.delete({ where: { id } }),
+      storageCalls: 1,
+    },
+  ];
+
+  describe.each(cases)("$name", (child) => {
+    async function fixture() {
+      const user = await createTestUser();
+      await createTestBoard(user.id);
+      const task = await createOwnedChildTask(user.id, "Keep the parent", [
+        { isComplete: false, title: "Keep this sibling" },
+      ]);
+      const row = await child.create(task.id);
+      return { user, task, row };
+    }
+
+    test.each([1, 2])("retries %i P2034 failures then returns the ordinary delete result", async (failures) => {
+      const { user, task, row } = await fixture();
+      const ordinaryResult = await child.remove(user.id, row.id);
+      const retryRow = await child.create(task.id);
+      vi.mocked(removeStorageObject).mockClear();
+      const lookup = vi.spyOn(prisma.attachment, "findFirst");
+      const transaction = interceptTransactions();
+      for (let attempt = 0; attempt < failures; attempt += 1) {
+        transaction.mockRejectedValueOnce(prismaKnownRequestError("P2034"));
+      }
+
+      await expect(child.remove(user.id, retryRow.id)).resolves.toEqual(ordinaryResult);
+      expect(transaction).toHaveBeenCalledTimes(failures + 1);
+      await expect(child.find(retryRow.id)).resolves.toBeNull();
+      expect(lookup).toHaveBeenCalledTimes(child.storageCalls);
+      expect(removeStorageObject).toHaveBeenCalledTimes(child.storageCalls);
+    });
+
+    test("rethrows the original P2034 after three failures and preserves the row", async () => {
+      const { user, row } = await fixture();
+      const failure = prismaKnownRequestError("P2034");
+      const lookup = vi.spyOn(prisma.attachment, "findFirst");
+      const transaction = interceptTransactions().mockRejectedValue(failure);
+
+      await expect(child.remove(user.id, row.id)).rejects.toBe(failure);
+      expect(transaction).toHaveBeenCalledTimes(3);
+      await expect(child.find(row.id)).resolves.toEqual(row);
+      expect(lookup).toHaveBeenCalledTimes(child.storageCalls);
+      expect(removeStorageObject).toHaveBeenCalledTimes(child.storageCalls);
+    });
+
+    test("does not retry a non-P2034 failure and preserves the row", async () => {
+      const { user, row } = await fixture();
+      const failure = prismaKnownRequestError("P2025");
+      const transaction = interceptTransactions().mockRejectedValue(failure);
+
+      await expect(child.remove(user.id, row.id)).rejects.toBe(failure);
+      expect(transaction).toHaveBeenCalledTimes(1);
+      await expect(child.find(row.id)).resolves.toEqual(row);
+    });
+
+    test("reports the existing not-found error when a competing delete wins between attempts", async () => {
+      const { user, row } = await fixture();
+      const transaction = interceptTransactions().mockImplementationOnce(async () => {
+        await child.competingDelete(row.id);
+        throw prismaKnownRequestError("P2034");
+      });
+
+      const outcome = await captureOutcome(() => child.remove(user.id, row.id));
+      expectRejectedAppNotFound(outcome, child.notFound);
+      expect(transaction).toHaveBeenCalledTimes(2);
+      await expect(child.find(row.id)).resolves.toBeNull();
+      expect(removeStorageObject).toHaveBeenCalledTimes(child.storageCalls);
+    });
+  });
+});
+
 describe("src/lib/data.ts", () => {
   beforeEach(async () => {
     vi.clearAllMocks();

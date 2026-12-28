@@ -1669,7 +1669,7 @@ export async function deleteSubtaskForUser(
   subtaskId: string,
   options: TaskMutationOptions = {},
 ): Promise<SerializedTask> {
-  return prisma.$transaction(async (tx) => {
+  return withSerializationRetry(() => prisma.$transaction(async (tx) => {
     const subtask = await tx.subtask.findFirst({
       where: {
         id: subtaskId,
@@ -1715,14 +1715,14 @@ export async function deleteSubtaskForUser(
     }
 
     return serializeTask(parentTask);
-  });
+  }));
 }
 
 export async function deleteChecklistItemForUser(
   userId: string,
   itemId: string,
 ): Promise<SerializedTask> {
-  return prisma.$transaction(async (tx) => {
+  return withSerializationRetry(() => prisma.$transaction(async (tx) => {
     const item = await tx.checklistItem.findFirst({
       where: {
         id: itemId,
@@ -1767,14 +1767,14 @@ export async function deleteChecklistItemForUser(
     }
 
     return serializeTask(parentTask);
-  });
+  }));
 }
 
 export async function deleteLabelForUser(
   userId: string,
   labelId: string,
 ): Promise<SerializedTask> {
-  return prisma.$transaction(async (tx) => {
+  return withSerializationRetry(() => prisma.$transaction(async (tx) => {
     const label = await tx.taskLabel.findFirst({
       where: {
         id: labelId,
@@ -1819,7 +1819,7 @@ export async function deleteLabelForUser(
     }
 
     return serializeTask(parentTask);
-  });
+  }));
 }
 
 export async function deleteAttachmentForUser(
@@ -1847,7 +1847,7 @@ export async function deleteAttachmentForUser(
 
   await removeStorageObject(attachment.storagePath);
 
-  return prisma.$transaction(async (tx) => {
+  return withSerializationRetry(() => prisma.$transaction(async (tx) => {
     const deleted = await tx.attachment.deleteMany({
       where: {
         id: attachmentId,
@@ -1879,7 +1879,7 @@ export async function deleteAttachmentForUser(
     }
 
     return serializeTask(parentTask);
-  });
+  }));
 }
 
 export async function reorderSubtasksForUser(
