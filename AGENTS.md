@@ -56,3 +56,11 @@ Development uses a **local Postgres**; set `DATABASE_URL`/`DIRECT_URL` in `.env.
 - Open a PR for every change. Push work to the PR branch and keep direct pushes off `main`.
 - Include affected documentation and the [Shipped ledger row](./PROJECT.md#shipped) in the same PR. Append the row with `#TBD` until GitHub assigns the PR number, then backfill it before merge.
 - GitHub deletes the remote feature branch on merge. Remove the local branch when it is no longer needed. Use `git worktree remove` to clean up scratch checkouts once their changes are committed and pushed.
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->
