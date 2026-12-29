@@ -64,6 +64,7 @@ type ShellUser = {
   name: string;
   role: UserRole;
   themePreference: ThemePreference;
+  timeZone: string | null;
 };
 
 type AppShellProps = {
@@ -261,6 +262,26 @@ function AppShellContent({ boards, children, user }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { setTheme } = useBlueprintTheme();
+  const timeZoneAttempted = useRef(false);
+  useEffect(() => {
+    if (user.timeZone !== null || timeZoneAttempted.current) return;
+    timeZoneAttempted.current = true;
+    async function detectTimeZone() {
+      try {
+        const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (!timeZone) return;
+        const response = await appFetch("/api/time-zone", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ timeZone }),
+        });
+        if (response.ok) router.refresh();
+      } catch {
+        // Detection is optional; a failed attempt waits until the next mount.
+      }
+    }
+    void detectTimeZone();
+  }, [user.timeZone, router]);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [sidebarTransitionsEnabled, setSidebarTransitionsEnabled] = useState(false);

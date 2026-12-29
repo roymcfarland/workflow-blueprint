@@ -4,8 +4,8 @@ import { useTimeouts } from "@/lib/use-timeouts";
 import { appFetch, isRequestFailure } from "@/lib/client-fetch";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
-import { useForm } from "react-hook-form";
+import { useEffect, useState, useTransition } from "react";
+import { useForm, useWatch } from "react-hook-form";
 
 import { BlueprintButton } from "@/components/blueprint/button";
 import { BlueprintInput } from "@/components/blueprint/input";
@@ -26,6 +26,7 @@ type ProfileFormProps = {
     email: string;
     name: string;
     themePreference: ThemePreference;
+    timeZone: string | null;
   };
 };
 
@@ -41,16 +42,35 @@ export function ProfileForm({ user }: ProfileFormProps) {
     handleSubmit,
     register,
     setValue,
+    control,
   } = useForm<ProfileInput>({
     defaultValues: {
       name: user.name,
       email: user.email,
       themePreference: user.themePreference,
+      timeZone: user.timeZone ?? "UTC",
       currentPassword: "",
       newPassword: "",
       confirmPassword: "",
     },
   });
+
+  // This select always has a string value; null is only supported by the profile API.
+  const selectedTimeZone = useWatch({ control, name: "timeZone" }) as string;
+  const timeZones = Array.from(new Set([
+    "UTC",
+    ...Intl.supportedValuesOf("timeZone"),
+    user.timeZone ?? selectedTimeZone,
+    selectedTimeZone,
+  ])).sort();
+
+  useEffect(() => {
+    if (user.timeZone !== null) return;
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    queueMicrotask(() => {
+      setValue("timeZone", timeZone);
+    });
+  }, [user.timeZone, setValue]);
 
   const onSubmit = handleSubmit((values) => {
     setSaveStatus("saving");
@@ -101,6 +121,19 @@ export function ProfileForm({ user }: ProfileFormProps) {
           <BlueprintInput id="profile-email" type="email" autoComplete="email" {...register("email")} />
         </Field>
       </div>
+
+      <Field error={errors.timeZone?.message} htmlFor="profile-timeZone" label="Time zone">
+        <select
+          id="profile-timeZone"
+          value={selectedTimeZone}
+          aria-describedby="profile-timeZone-help"
+          className="blueprint-control h-8 min-h-7 min-w-0 w-full rounded-md px-2 text-sm outline-none focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
+          {...register("timeZone")}
+        >
+          {timeZones.map((timeZone) => <option key={timeZone} value={timeZone}>{timeZone}</option>)}
+        </select>
+        <p id="profile-timeZone-help" className="text-sm text-text-muted">Decides which day counts as today on the dashboard.</p>
+      </Field>
 
       <Field label="Theme preference">
         <BlueprintPillToggle

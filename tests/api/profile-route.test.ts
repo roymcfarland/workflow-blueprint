@@ -64,6 +64,7 @@ async function createAuthenticatedUser({
 function profileRequest(
   email: string,
   overrides: Partial<{
+    timeZone: string | null;
     confirmPassword: string;
     currentPassword: string;
     name: string;
@@ -89,6 +90,22 @@ describe("PATCH /api/profile", () => {
     cookieMock.sessionToken = undefined;
     cookieMock.set.mockClear();
     vi.restoreAllMocks();
+  });
+
+  test("saves, preserves an omitted zone, clears it, and rejects invalid zones", async () => {
+    const user = await createAuthenticatedUser();
+    const saved = await PATCH(profileRequest(user.email, { timeZone: "America/Denver" }));
+    expect(saved.status).toBe(200);
+    expect((await saved.json()).user.timeZone).toBe("America/Denver");
+    expect((await getCurrentUser())?.timeZone).toBe("America/Denver");
+    expect((await PATCH(profileRequest(user.email))).status).toBe(200);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).timeZone).toBe("America/Denver");
+    expect((await PATCH(profileRequest(user.email, { timeZone: "Invalid/Zone" }))).status).toBe(400);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).timeZone).toBe("America/Denver");
+    const cleared = await PATCH(profileRequest(user.email, { timeZone: null }));
+    expect(cleared.status).toBe(200);
+    expect((await cleared.json()).user.timeZone).toBeNull();
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).timeZone).toBeNull();
   });
 
   test("updates profile fields and returns a safe user payload", async () => {

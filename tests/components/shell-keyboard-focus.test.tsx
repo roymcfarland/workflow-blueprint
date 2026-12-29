@@ -55,6 +55,7 @@ const user = {
   name: "Alex Blueprint",
   role: "USER" as UserRole,
   themePreference: "day" as const,
+  timeZone: "UTC" as string | null,
 };
 
 

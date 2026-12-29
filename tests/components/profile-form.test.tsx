@@ -18,9 +18,9 @@ import { ProfileForm } from "@/components/profile-form";
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
-function renderForm() {
+function renderForm(timeZone: string | null = "UTC") {
   return render(
-    <ProfileForm user={{ email: "alex@example.test", name: "Alex Test", themePreference: "day" }} />,
+    <ProfileForm user={{ email: "alex@example.test", name: "Alex Test", themePreference: "day", timeZone }} />,
   );
 }
 
@@ -46,6 +46,34 @@ afterEach(() => {
 });
 
 describe("ProfileForm", () => {
+  test.each(["America/Denver", "US/Mountain"])("shows saved zone %s including an unlisted alias", timeZone => {
+    renderForm(timeZone);
+    const select = screen.getByLabelText("Time zone") as HTMLSelectElement;
+    expect(select.value).toBe(timeZone);
+    fireEvent.change(select, { target: { value: "UTC" } });
+    expect(screen.getByRole("option", { name: timeZone })).toBeDefined();
+    expect(screen.getByText("Decides which day counts as today on the dashboard.")).toBeDefined();
+  });
+
+  test("shows the browser zone when none is saved and submits the chosen value", async () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "US/Mountain" } as Intl.ResolvedDateTimeFormatOptions);
+    fetchMock.mockResolvedValueOnce(apiResponse({ ok: true }));
+    renderForm(null);
+    const select = screen.getByLabelText("Time zone") as HTMLSelectElement;
+    await waitFor(() => expect(select.value).toBe("US/Mountain"));
+    fireEvent.change(select, { target: { value: "Pacific/Auckland" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).timeZone).toBe("Pacific/Auckland");
+  });
+
+  test("falls back to UTC when the browser has no zone", async () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "" } as Intl.ResolvedDateTimeFormatOptions);
+    renderForm(null);
+    await act(async () => {});
+    expect((screen.getByLabelText("Time zone") as HTMLSelectElement).value).toBe("UTC");
+  });
+
   test("renders the current name and email", () => {
     renderForm();
 

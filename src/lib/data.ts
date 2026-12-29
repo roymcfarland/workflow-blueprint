@@ -11,6 +11,7 @@ import { addDays, subDays } from "date-fns";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import { prisma } from "@/lib/db";
+import { startOfDayInTimeZone } from "@/lib/time-zone";
 import { expandDemoSeed } from "@/lib/demo-data";
 import {
   MAX_ATTACHMENTS_PER_TASK,
@@ -222,6 +223,7 @@ export type DashboardTaskSummary = {
 };
 
 export type DashboardSnapshot = {
+  today: string;
   boardBreakdown: Array<{
     slug: string;
     name: string;
@@ -706,6 +708,7 @@ export async function getShellSnapshot(userId: string) {
         name: true,
         email: true,
         avatarLabel: true,
+        timeZone: true,
         themePreference: true,
         role: true,
         demoExpiresAt: true,
@@ -776,7 +779,7 @@ export async function getBoardSummaries(userId: string): Promise<BoardSummary[]>
 
 export async function getDashboardSnapshot(userId: string): Promise<DashboardSnapshot> {
   const now = new Date();
-  const [boards, tokens] = await Promise.all([
+  const [boards, tokens, user] = await Promise.all([
     prisma.board.findMany({
       where: { userId },
       orderBy: {
@@ -804,6 +807,7 @@ export async function getDashboardSnapshot(userId: string): Promise<DashboardSna
         createdAt: true,
       },
     }),
+    prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { timeZone: true } }),
   ]);
 
   const allTasks = boards.flatMap((board) =>
@@ -825,8 +829,8 @@ export async function getDashboardSnapshot(userId: string): Promise<DashboardSna
     (task) => task.completedAt && task.completedAt >= subDays(new Date(), 7),
   ).length;
 
-  // Due dates are stored as UTC-midnight, date-only values, so snapshot buckets use UTC days.
-  const today = startOfUtcDay(new Date());
+  // Express the profile calendar day on the same UTC-midnight basis as due dates.
+  const today = startOfDayInTimeZone(now, user.timeZone);
   const sevenDaysFromNow = addUtcCalendarTime(today, { days: 7 });
   sevenDaysFromNow.setUTCHours(23, 59, 59, 999);
   const openStatuses: PrismaTaskStatus[] = ["IN_PROGRESS", "ON_DECK"];
@@ -972,6 +976,7 @@ export async function getDashboardSnapshot(userId: string): Promise<DashboardSna
     }));
 
   return {
+    today: today.toISOString().slice(0, 10),
     boardBreakdown: boards.map((board) => ({
       slug: board.slug,
       name: board.name,
@@ -1173,8 +1178,9 @@ export async function createTaskForBoard(userId: string, boardSlug: string, inpu
         throw new Error(`This board has reached the maximum of ${MAX_TASKS_PER_BOARD} tasks.`);
       }
 
+      const owner = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { timeZone: true } });
       const dueDate = parseDueDate(input.dueDate);
-      const isDue = dueDate !== null && dueDate <= startOfUtcDay(new Date());
+      const isDue = dueDate !== null && dueDate <= startOfDayInTimeZone(new Date(), owner.timeZone);
       const status = isDue && (input.status === "ICE_BOX" || input.status === "ON_DECK")
         ? "IN_PROGRESS"
         : input.status;
@@ -1239,10 +1245,11 @@ export async function updateTaskFieldsForUser(
         throw new Error("Task not found.");
       }
 
+      const owner = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { timeZone: true } });
       const dueDate = fields.dueDate === undefined ? undefined : parseDueDate(fields.dueDate);
       const dueDateChanged = dueDate !== undefined && dueDate?.getTime() !== task.dueDate?.getTime();
       const requestedStatus = fields.status ?? task.status;
-      const autoStart = dueDateChanged && dueDate !== null && dueDate <= startOfUtcDay(new Date()) &&
+      const autoStart = dueDateChanged && dueDate !== null && dueDate <= startOfDayInTimeZone(new Date(), owner.timeZone) &&
         (requestedStatus === "ICE_BOX" || requestedStatus === "ON_DECK");
       const status = autoStart ? "IN_PROGRESS" : requestedStatus;
       const statusChanged = status !== task.status;
@@ -2100,6 +2107,19 @@ export async function updateBoardNote(userId: string, boardSlug: string, content
   }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }
 
+/** Auto-detection must never replace an explicit setting, even with concurrent requests. */
+export async function detectUserTimeZone(userId: string, timeZone: string) {
+  await prisma.user.updateMany({
+    where: { id: userId, timeZone: null },
+    data: { timeZone },
+  });
+  const user = await prisma.user.findUniqueOrThrow({
+    where: { id: userId },
+    select: { timeZone: true },
+  });
+  return user.timeZone;
+}
+
 export async function updateUserTheme(userId: string, preference: ThemePreference) {
   const user = await prisma.user.update({
     where: {
@@ -2125,6 +2145,7 @@ export async function updateUserProfile(userId: string, input: ProfileInput, pas
       name: input.name,
       email: input.email,
       themePreference: themePreferenceToDb(input.themePreference),
+      ...(input.timeZone !== undefined ? { timeZone: input.timeZone } : {}),
       ...(passwordHash ? { passwordHash, passwordChangedAt: new Date() } : {}),
     },
     select: {
@@ -2132,6 +2153,7 @@ export async function updateUserProfile(userId: string, input: ProfileInput, pas
       name: true,
       email: true,
       avatarLabel: true,
+      timeZone: true,
       themePreference: true,
       role: true,
       passwordChangedAt: true,

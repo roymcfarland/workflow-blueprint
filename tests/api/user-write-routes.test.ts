@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import { PATCH as patchBoardNote } from "@/app/api/boards/[slug]/note/route";
 import { PATCH as patchProfile } from "@/app/api/profile/route";
+import { PATCH as patchTimeZone } from "@/app/api/time-zone/route";
 import { PATCH as patchTheme } from "@/app/api/theme/route";
 import { rateLimitKey } from "@/lib/api";
 import { prisma } from "@/lib/db";
@@ -98,6 +99,29 @@ describe("user write route handlers", () => {
     await resetDatabase();
     authState.user = null;
     vi.mocked(revalidatePath).mockClear();
+  });
+
+  test("PATCH /api/time-zone requires authentication", async () => {
+    expect((await patchTimeZone(jsonRequest("/api/time-zone", { timeZone: "UTC" }, { method: "PATCH" }))).status).toBe(401);
+  });
+
+  test("PATCH /api/time-zone rejects an invalid zone", async () => {
+    authenticate(await createTestUser());
+    expect((await patchTimeZone(jsonRequest("/api/time-zone", { timeZone: "Invalid/Zone" }, { method: "PATCH" }))).status).toBe(400);
+  });
+
+  test("PATCH /api/time-zone saves only when empty and returns the stored zone", async () => {
+    const user = await createTestUser();
+    authenticate(user);
+    const request = (timeZone: string) => jsonRequest("/api/time-zone", { timeZone }, { method: "PATCH" });
+    const saved = await patchTimeZone(request("America/Denver"));
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual({ ok: true, timeZone: "America/Denver" });
+    expect(await (await patchTimeZone(request("Pacific/Auckland"))).json()).toEqual({ ok: true, timeZone: "America/Denver" });
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).timeZone).toBe("America/Denver");
+    const rateLimitedRequest = request("UTC");
+    await fillRateLimitBucket({ limit: 60, request: rateLimitedRequest, scope: "time-zone-detect", userId: user.id });
+    await expectTooManyRequests(await patchTimeZone(rateLimitedRequest));
   });
 
   test("PATCH /api/theme returns 401 when unauthenticated", async () => {

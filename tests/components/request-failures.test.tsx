@@ -38,7 +38,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-const user = { id: "user-1", name: "Alex Test", email: "alex@example.test", themePreference: "day" as const };
+const user = { id: "user-1", name: "Alex Test", email: "alex@example.test", themePreference: "day" as const, timeZone: "UTC" };
 const board = { slug: "launch-plan", name: "Launch Plan", iconKey: "briefcase", id: "board-1", description: null, taskCount: 1, completedTaskCount: 0, accentColor: null };
 const invitation = { id: "invite-1", email: "guest@example.test", createdAt: "2026-06-24T12:00:00Z", expiresAt: "2026-06-30T12:00:00Z", acceptedAt: null, acceptedBy: null, revokedAt: null, status: "PENDING" as const, invitedBy: user };
 const token = { id: "token-1", label: "Ops agent", prefix: "wbp_test", createdAt: "2026-06-24T12:00:00Z", lastUsedAt: null, expiresAt: null, revokedAt: null, scopes: ["TASKS_READ" as const], status: "ACTIVE" as const, createdBy: user };

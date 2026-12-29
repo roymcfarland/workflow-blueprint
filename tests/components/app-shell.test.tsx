@@ -59,6 +59,7 @@ const user = {
   name: "Alex Blueprint",
   role: "USER" as UserRole,
   themePreference: "day" as const,
+  timeZone: "UTC" as string | null,
 };
 
 const adminUser = { ...user, role: "ADMIN" as UserRole };
@@ -871,5 +872,56 @@ describe("AppShell account menu close interactions", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+
+describe("AppShell time zone detection", () => {
+  beforeEach(() => vi.useRealTimers());
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+  test("detects once per mount and refreshes on success", async () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "America/Denver" } as Intl.ResolvedDateTimeFormatOptions);
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const view = renderShell({ ...user, timeZone: null });
+    await waitFor(() => expect(navigationMock.refresh).toHaveBeenCalledTimes(1));
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/time-zone", expect.objectContaining({
+      method: "PATCH", body: JSON.stringify({ timeZone: "America/Denver" }),
+    }));
+    view.rerender(<AppShell boards={boards} user={{ ...user, timeZone: null }}>Updated</AppShell>);
+    await act(async () => {});
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("makes no request for a saved zone", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    renderShell();
+    await act(async () => {});
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("makes no request if the browser has no zone", async () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "" } as Intl.ResolvedDateTimeFormatOptions);
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    renderShell({ ...user, timeZone: null });
+    await act(async () => {});
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(navigationMock.refresh).not.toHaveBeenCalled();
+  });
+
+  test.each(["network", "http", "intl"])("stays quiet on %s failure without retrying", async kind => {
+    const fetchMock = kind === "network" ? vi.fn().mockRejectedValue(new TypeError("offline")) : vi.fn().mockResolvedValue(new Response(null, { status: 500 }));
+    vi.stubGlobal("fetch", fetchMock);
+    if (kind === "intl") vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockImplementation(() => { throw new Error("unavailable"); });
+    const errors = vi.spyOn(console, "error");
+    const view = renderShell({ ...user, timeZone: null });
+    await act(async () => {});
+    view.rerender(<AppShell boards={boards} user={{ ...user, timeZone: null }}>Updated</AppShell>);
+    await act(async () => {});
+    expect(fetchMock).toHaveBeenCalledTimes(kind === "intl" ? 0 : 1);
+    expect(navigationMock.refresh).not.toHaveBeenCalled();
+    expect(errors).not.toHaveBeenCalled();
   });
 });
