@@ -738,7 +738,7 @@ function SortableInProgressRow({
               )}
             </button>
           ) : (
-            <span aria-hidden className="inline-block h-4 w-4 shrink-0" />
+            <span aria-hidden className="inline-block h-6 w-6 shrink-0" />
           )}
           <button
             aria-label={`Reorder ${task.title}`}
