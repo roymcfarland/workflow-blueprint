@@ -35,6 +35,7 @@ import {
   GripVertical,
   Plus,
   Sparkles,
+  Target,
   Trash2,
 } from "lucide-react";
 
@@ -336,6 +337,156 @@ function restoreTask(items: DashboardTaskSummary[], previous: DashboardTaskSumma
   const next = items.filter((item) => item.id !== taskId);
   next.splice(Math.min(previous.indexOf(task), next.length), 0, task);
   return next;
+}
+
+async function saveTaskFocus(taskId: string, focused: boolean) {
+  const response = await appFetch(`/api/tasks/${taskId}/focus`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ focused }),
+  });
+  if (!response.ok) throw new Error("Unable to update focus.");
+}
+
+function FocusToggle({ task, disabled }: { task: DashboardTaskSummary; disabled: boolean }) {
+  const router = useRouter();
+  const { showToast } = useToast();
+  const [focused, setFocused] = useState(task.focused);
+  const [pending, setPending] = useState(false);
+  async function toggle() {
+    const previous = focused;
+    setFocused(!previous);
+    setPending(true);
+    try {
+      await saveTaskFocus(task.id, !previous);
+      router.refresh();
+    } catch (error) {
+      setFocused(previous);
+      showToast(isRequestFailure(error) ? error.message : "Unable to update focus.", "error");
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <button
+      aria-label={focused ? `Remove ${task.title} from Focus` : `Add ${task.title} to Focus`}
+      aria-pressed={focused}
+      className={cn("flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition hover:text-brand focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2 disabled:opacity-30",
+        focused ? "bg-brand/15 text-brand" : "text-text-muted")}
+      disabled={disabled || pending}
+      onClick={() => void toggle()}
+      type="button"
+    ><Target className="h-4 w-4" /></button>
+  );
+}
+
+function FocusPanel({ tasks, doneTasks, dragHandle }: {
+  tasks: DashboardTaskSummary[]; doneTasks: DashboardTaskSummary[]; dragHandle: ReactNode;
+}) {
+  const router = useRouter();
+  const showDoneUndo = useDoneUndo();
+  const [items, setItems] = useState(tasks);
+  const [completed, setCompleted] = useState(doneTasks);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const total = items.length + completed.length;
+
+  async function remove(task: DashboardTaskSummary) {
+    const previous = items;
+    setItems(items.filter((item) => item.id !== task.id));
+    setPending(true);
+    setError(null);
+    try {
+      await saveTaskFocus(task.id, false);
+      router.refresh();
+    } catch (error) {
+      setItems(previous);
+      setError(isRequestFailure(error) ? error.message : "Unable to update focus.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function markDone(task: DashboardTaskSummary) {
+    const previous = items;
+    const previousCompleted = completed;
+    setItems(items.filter((item) => item.id !== task.id));
+    setCompleted([task, ...completed]);
+    setPending(true);
+    setError(null);
+    try {
+      const response = await appFetch(`/api/tasks/${task.id}/done`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+      });
+      if (!response.ok) throw new Error("Unable to mark the task done.");
+      showDoneUndo(task, () => {
+        setItems((current) => restoreTask(current, previous, task.id));
+        setCompleted((current) => current.filter((item) => item.id !== task.id));
+      });
+      router.refresh();
+    } catch (error) {
+      setItems(previous);
+      setCompleted(previousCompleted);
+      setError(isRequestFailure(error) ? error.message : "Unable to mark the task done.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <BlueprintCard className="p-5 lg:p-6" surface="flat">
+      <div className="space-y-5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">{dragHandle}<h2 className="blueprint-display text-xl text-text-primary sm:text-2xl">Focus</h2></div>
+          <Target className="h-5 w-5 text-brand" />
+        </div>
+        {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
+        {total === 0 ? (
+          <p className="rounded-lg border border-dashed border-line-soft px-4 py-6 text-center text-sm text-text-muted">
+            Nothing in focus yet. Use the target button on an In Progress task to add it.
+          </p>
+        ) : (
+          <>
+            <div className="space-y-2">
+              <p className="text-sm text-text-muted">{completed.length} of {total} done today</p>
+              <div role="progressbar" aria-label="Focus tasks done today" aria-valuemin={0} aria-valuemax={total} aria-valuenow={completed.length}
+                aria-valuetext={`${completed.length} of ${total} done today`} className="h-2 overflow-hidden rounded-full bg-line-soft">
+                <div className="blueprint-fill h-full" style={{ width: `${completed.length / total * 100}%` }} />
+              </div>
+            </div>
+            <div className="space-y-2">
+              {[...items, ...completed].map((task, index) => {
+                const done = index >= items.length;
+                return (
+                  <div key={task.id} className={cn("flex items-center justify-between gap-3 rounded-lg border border-line-soft bg-surface-control px-3 py-2.5", done && "text-text-muted")}>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <BoardIcon className="h-4 w-4 shrink-0" iconKey={task.boardIconKey}
+                        style={{ color: done ? "var(--text-muted)" : task.boardAccentColor ?? getBoardAccentColor(task.boardSlug) }} />
+                      <div className="min-w-0">
+                        <Link href={`/boards/${task.boardSlug}?task=${task.id}`}
+                          className={cn("block truncate text-sm font-semibold transition hover:text-brand focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2", done ? "text-text-muted line-through" : "text-text-primary")}>{task.title}</Link>
+                        <p className="truncate text-xs text-text-muted">{task.boardName}</p>
+                      </div>
+                    </div>
+                    {!done ? (
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button aria-label={`Remove ${task.title} from Focus`} aria-pressed={true} disabled={pending}
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand/15 text-brand transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2 disabled:opacity-30"
+                          onClick={() => void remove(task)} type="button"><Target className="h-4 w-4" /></button>
+                        <button aria-label={`Mark ${task.title} done`} disabled={pending}
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line-strong transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2 disabled:opacity-30"
+                          onClick={() => void markDone(task)} style={{ color: "var(--status-done)" }} type="button"><Check className="h-4 w-4" /></button>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </div>
+    </BlueprintCard>
+  );
 }
 
 function InProgressPanel({
@@ -768,6 +919,8 @@ function SortableInProgressRow({
             </p>
           </div>
         </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <FocusToggle key={`${task.id}:${task.focused}`} task={task} disabled={pending} />
         <button
           aria-label={`Mark ${task.title} done`}
           className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line-strong transition disabled:opacity-30"
@@ -778,6 +931,7 @@ function SortableInProgressRow({
         >
           <Check className="h-4 w-4" />
         </button>
+        </div>
       </div>
 
       {expanded && hasSubtasks ? (
@@ -1650,6 +1804,15 @@ function DashboardSections({ data, isAdmin }: { data: DashboardSnapshot; isAdmin
       <SortableContext items={order} strategy={rectSortingStrategy}>
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
           {order.map((id) => {
+            if (id === "focus") {
+              return (
+                <SortableSection id="focus" key="focus" label="Focus">
+                  {(handle) => <FocusPanel
+                    key={JSON.stringify([data.focusTasks, data.focusDoneTodayTasks])}
+                    tasks={data.focusTasks} doneTasks={data.focusDoneTodayTasks} dragHandle={handle} />}
+                </SortableSection>
+              );
+            }
             if (id === "snapshot") {
               return (
                 <SortableSection id="snapshot" key="snapshot" label="Snapshot">

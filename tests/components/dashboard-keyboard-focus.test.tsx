@@ -33,6 +33,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 
 function taskSummary(overrides: Partial<DashboardTaskSummary>): DashboardTaskSummary {
   return {
+    focused: false,
     boardAccentColor: null,
     boardIconKey: "briefcase",
     boardName: "Launch Plan",
@@ -64,6 +65,7 @@ function dashboardSnapshot(overrides: Partial<DashboardSnapshot> = {}): Dashboar
     ];
 
   return {
+    focusTasks: [], focusDoneTodayTasks: [],
     today: "2026-07-14",
     activeTaskCount: 3,
     activeTokens: [],

@@ -173,6 +173,8 @@ export const taskInputSchema = z
     });
   });
 
+export const taskFocusSchema = z.object({ focused: z.boolean() });
+
 export const taskFieldsSchema = z.object({
   title: taskInputSchema.shape.title.optional(),
   description: taskInputSchema.shape.description.optional(),

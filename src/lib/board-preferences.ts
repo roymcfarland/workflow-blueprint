@@ -86,6 +86,7 @@ const DASHBOARD_PREF_NAMESPACE = "wb.dashboard" as const;
 const DASHBOARD_SECTION_ORDER_KEY = `${DASHBOARD_PREF_NAMESPACE}.section-order`;
 
 export type DashboardSectionId =
+  | "focus"
   | "snapshot"
   | "in-progress-personal"
   | "in-progress-work"
@@ -96,6 +97,7 @@ export type DashboardSectionId =
   | "board-health"
   | "active-tokens";
 export const DASHBOARD_SECTION_ORDER_DEFAULT: DashboardSectionId[] = [
+  "focus",
   "snapshot",
   "overdue-due-soon",
   "in-progress-personal",
@@ -108,6 +110,7 @@ export const DASHBOARD_SECTION_ORDER_DEFAULT: DashboardSectionId[] = [
 ];
 
 const isDashboardSectionId = (value: unknown): value is DashboardSectionId =>
+  value === "focus" ||
   value === "snapshot" ||
   value === "in-progress-personal" ||
   value === "in-progress-work" ||
@@ -137,6 +140,7 @@ export function readDashboardSectionOrder(): DashboardSectionId[] | null {
     const upgraded = parsed.flatMap((id: unknown) =>
       id === "in-progress" ? ["in-progress-personal", "in-progress-work"] : [id],
     );
+    if (!upgraded.includes("focus")) upgraded.unshift("focus");
     const unique = Array.from(new Set(upgraded.filter(isDashboardSectionId)));
     return unique.length === DASHBOARD_SECTION_ORDER_DEFAULT.length ? unique : null;
   } catch {
