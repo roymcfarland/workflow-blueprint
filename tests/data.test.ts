@@ -4337,3 +4337,60 @@ describe("data safety", () => {
     expect(snapshot.weekDayCounts.reduce((sum, count) => sum + count, 0)).toBe(24);
   });
 });
+
+describe("board dashboard groups", () => {
+  beforeEach(resetDatabase);
+
+  test("defaults created boards to Personal and honours explicit create and update groups", async () => {
+    const user = await createTestUser();
+    const personal = await createBoardForUser(user.id, { name: "Personal group", iconKey: "personal", description: null });
+    const work = await createBoardForUser(user.id, { name: "Work group", iconKey: "briefcase", description: null, dashboardGroup: "WORK" });
+    expect((await getBoardSnapshot(user.id, personal.slug))?.dashboardGroup).toBe("PERSONAL");
+    expect((await getBoardSnapshot(user.id, work.slug))?.dashboardGroup).toBe("WORK");
+    await updateBoardForUser(user.id, personal.slug, { dashboardGroup: "WORK", description: null });
+    expect((await getBoardSnapshot(user.id, personal.slug))?.dashboardGroup).toBe("WORK");
+    await updateBoardForUser(user.id, personal.slug, { iconKey: "rocket", description: null });
+    expect((await getBoardSnapshot(user.id, personal.slug))?.dashboardGroup).toBe("WORK");
+    await updateBoardForUser(user.id, personal.slug, { dashboardGroup: "PERSONAL", description: null });
+    expect((await getBoardSnapshot(user.id, personal.slug))?.dashboardGroup).toBe("PERSONAL");
+  });
+
+  test("tags dashboard tasks by board group and preserves the other group's order on reorder", async () => {
+    const user = await createTestUser();
+    const personal = await createTestBoard(user.id);
+    const work = await prisma.board.create({ data: { ...boardRows(user.id, 1)[0], dashboardGroup: "WORK" } });
+    const ids = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    for (const [index, id] of ids.entries()) {
+      await createDataTask({ id, boardId: index < 2 ? personal.id : work.id, status: "IN_PROGRESS", dashboardSortOrder: index, title: `Group task ${index}` });
+    }
+    const before = await getDashboardSnapshot(user.id);
+    expect(before.inProgressTasks.map(({ id, boardGroup }) => ({ id, boardGroup }))).toEqual([
+      { id: ids[0], boardGroup: "PERSONAL" }, { id: ids[1], boardGroup: "PERSONAL" },
+      { id: ids[2], boardGroup: "WORK" }, { id: ids[3], boardGroup: "WORK" },
+    ]);
+    await reorderDashboardInProgressForUser(user.id, [ids[1], ids[0]]);
+    const after = await getDashboardSnapshot(user.id);
+    expect(after.inProgressCount).toBe(4);
+    expect(after.inProgressTasks.filter((task) => task.boardGroup === "PERSONAL").map((task) => task.id)).toEqual([ids[1], ids[0]]);
+    expect(after.inProgressTasks.filter((task) => task.boardGroup === "WORK").map((task) => task.id)).toEqual([ids[2], ids[3]]);
+    expect(await prisma.task.findMany({ where: { boardId: work.id }, orderBy: { dashboardSortOrder: "asc" }, select: { id: true, dashboardSortOrder: true } })).toEqual([
+      { id: ids[2], dashboardSortOrder: 2 }, { id: ids[3], dashboardSortOrder: 3 },
+    ]);
+  });
+
+  test("provisions demo board groups and a Personal starter for an invited user", async () => {
+    const demo = await provisionDemoUser();
+    expect(await prisma.board.findMany({ where: { userId: demo.id }, orderBy: { sortOrder: "asc" }, select: { slug: true, dashboardGroup: true } })).toEqual([
+      { slug: "bag-end", dashboardGroup: "PERSONAL" },
+      { slug: "the-adventure", dashboardGroup: "WORK" },
+      { slug: "there-and-back-again", dashboardGroup: "WORK" },
+    ]);
+    const inviter = await createTestUser();
+    const email = "group-invite@example.test";
+    const { token } = await createInvitation({ email, invitedById: inviter.id });
+    const result = await createUserAccountWithInvitation({ email, inviteToken: token, name: "Group invite", passwordHash: "unused" });
+    expect(result.status).toBe("created");
+    if (result.status !== "created") throw new Error("Expected invited user");
+    expect((await getBoardSnapshot(result.user.id, starterBoard.slug))?.dashboardGroup).toBe("PERSONAL");
+  });
+});

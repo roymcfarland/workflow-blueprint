@@ -11,13 +11,15 @@ import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { BoardIcon } from "@/components/board-icon";
 import { BlueprintButton } from "@/components/blueprint/button";
 import { BlueprintDialog } from "@/components/blueprint/dialog";
+import { BlueprintPillToggle } from "@/components/blueprint/pill-toggle";
 import { BlueprintInput } from "@/components/blueprint/input";
 import { BlueprintTextarea } from "@/components/blueprint/textarea";
 import { useToast } from "@/components/providers/toast-provider";
-import { availableBoardIcons, boardAccentPalette } from "@/lib/domain";
+import { availableBoardIcons, boardAccentPalette, boardGroups, boardGroupLabels, type BoardGroup } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 
 type BoardSummary = {
+  dashboardGroup?: BoardGroup;
   id: string;
   description?: string | null;
   accentColor?: string | null;
@@ -113,6 +115,7 @@ function EditBoardModalContent({
   const { showToast } = useToast();
   const [name, setName] = useState(board.name);
   const [description, setDescription] = useState(board.description ?? "");
+  const [dashboardGroup, setDashboardGroup] = useState<BoardGroup>(board.dashboardGroup ?? "PERSONAL");
   const [iconKey, setIconKey] = useState(board.iconKey);
   const [accentColor, setAccentColor] = useState<string | null>(board.accentColor ?? null);
   const [error, setError] = useState<string | null>(null);
@@ -128,7 +131,7 @@ function EditBoardModalContent({
         response = await appFetch(`/api/boards/manage/${board.slug}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, iconKey, description, ...(accentColor ? { accentColor } : {}) }),
+          body: JSON.stringify({ name, iconKey, dashboardGroup, description, ...(accentColor ? { accentColor } : {}) }),
         });
       } catch (error) {
         if (!isRequestFailure(error)) throw error;
@@ -163,6 +166,12 @@ function EditBoardModalContent({
         onChange={(event) => setName(event.target.value)}
         placeholder="Board name"
         value={name}
+      />
+      <BlueprintPillToggle
+        label="Dashboard group"
+        onChange={setDashboardGroup}
+        options={boardGroups.map((value) => ({ value, label: boardGroupLabels[value] }))}
+        value={dashboardGroup}
       />
       <BlueprintTextarea
         aria-label="Description (optional)"

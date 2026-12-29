@@ -481,3 +481,17 @@ describe("DELETE /api/boards/manage/[slug]", () => {
     await expect(response.json()).resolves.toEqual({ message: "Board not found." });
   });
 });
+
+
+test.each([undefined, "PERSONAL", "WORK"])("board management routes persist dashboard group %s", async (dashboardGroup) => {
+  const user = await createTestUser();
+  authenticate(user);
+  const created = await createBoard(jsonRequest("/api/boards/manage", { name: "Group route", ...(dashboardGroup ? { dashboardGroup } : {}) }));
+  expect(created.status).toBe(200);
+  const where = { userId_slug: { userId: user.id, slug: "group-route" } };
+  expect((await prisma.board.findUniqueOrThrow({ where })).dashboardGroup).toBe(dashboardGroup ?? "PERSONAL");
+  const next = dashboardGroup === "WORK" ? "PERSONAL" : "WORK";
+  const updated = await updateBoard(jsonRequest("/api/boards/manage/group-route", { dashboardGroup: next }, { method: "PATCH" }), slugParams("group-route"));
+  expect(updated.status).toBe(200);
+  expect((await prisma.board.findUniqueOrThrow({ where })).dashboardGroup).toBe(next);
+});

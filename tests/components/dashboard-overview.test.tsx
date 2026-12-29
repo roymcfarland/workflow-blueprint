@@ -7,6 +7,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import type { AnchorHTMLAttributes, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { ToastProvider } from "@/components/providers/toast-provider";
 import { DashboardOverview } from "@/components/dashboard-overview";
 import type { DashboardSnapshot, DashboardTaskSummary } from "@/lib/data";
 
@@ -1450,8 +1451,9 @@ describe("DashboardOverview section reordering", () => {
         "Needs Attention",
         "Recently Completed",
         "This Week",
+        "Work In Progress",
+        "Personal In Progress",
         "Overdue & Due Soon",
-        "In Progress",
         "Snapshot",
       ]),
     );
@@ -1465,23 +1467,23 @@ describe("DashboardOverview section reordering", () => {
 
     const { readDashboardSectionOrder } = await import("@/lib/board-preferences");
     expect(readDashboardSectionOrder()).toBeNull();
-    expect(sectionOrder().slice(0, 2)).toEqual(["Snapshot", "In Progress"]);
+    expect(sectionOrder().slice(0, 2)).toEqual(["Snapshot", "Overdue & Due Soon"]);
   });
 
   test("reorders sections and persists the complete order", async () => {
     render(<DashboardOverview data={dashboardSnapshot()} />);
 
     const snapshot = sortableSection("Snapshot");
-    const inProgress = sortableSection("In Progress");
+    const inProgress = sortableSection("Personal In Progress");
     await dragFirstRowAfterSecond(snapshot.row, inProgress.row, snapshot.handle);
 
     await waitFor(() =>
       expect(
         screen
           .getAllByRole("button", { name: /^Reorder .+ section$/ })
-          .slice(0, 2)
+          .slice(0, 3)
           .map((button) => button.getAttribute("aria-label")),
-      ).toEqual(["Reorder In Progress section", "Reorder Snapshot section"]),
+      ).toEqual(["Reorder Overdue & Due Soon section", "Reorder Personal In Progress section", "Reorder Snapshot section"]),
     );
 
     const { DASHBOARD_SECTION_ORDER_DEFAULT, readDashboardSectionOrder } = await import(
@@ -1489,12 +1491,13 @@ describe("DashboardOverview section reordering", () => {
     );
     const storedOrder = readDashboardSectionOrder();
 
-    expect(storedOrder).toHaveLength(8);
-    expect(new Set(storedOrder).size).toBe(8);
+    expect(storedOrder).toHaveLength(9);
+    expect(new Set(storedOrder).size).toBe(9);
     expect(storedOrder).toEqual([
       DASHBOARD_SECTION_ORDER_DEFAULT[1],
+      DASHBOARD_SECTION_ORDER_DEFAULT[2],
       DASHBOARD_SECTION_ORDER_DEFAULT[0],
-      ...DASHBOARD_SECTION_ORDER_DEFAULT.slice(2),
+      ...DASHBOARD_SECTION_ORDER_DEFAULT.slice(3),
     ]);
   });
 
@@ -1529,4 +1532,105 @@ test.each(["offline", "signed-out"])("dashboard subtask %s shows a plain message
   expect((toggle as HTMLButtonElement).disabled).toBe(false);
   expect(navigationMock.refresh).not.toHaveBeenCalled();
 });
+});
+
+describe("Personal and Work in-progress cards", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    navigationMock.refresh.mockReset();
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    window.localStorage.clear();
+  });
+
+  function groupedTasks() {
+    return [
+      taskSummary({ id: "personal-first", title: "Personal first", boardGroup: "PERSONAL" }),
+      taskSummary({ id: "work-first", title: "Work first", boardGroup: "WORK" }),
+      taskSummary({ id: "personal-second", title: "Personal second" }),
+      taskSummary({ id: "work-second", title: "Work second", boardGroup: "WORK" }),
+    ];
+  }
+
+  test("renders both headings and assigns Personal, Work and untagged tasks only to their own cards", () => {
+    render(<DashboardOverview data={dashboardSnapshot({ inProgressTasks: groupedTasks() })} />);
+    const personal = within(sortableSection("Personal In Progress").row);
+    const work = within(sortableSection("Work In Progress").row);
+    expect(personal.getByRole("heading", { name: "Personal In Progress" })).toBeDefined();
+    expect(work.getByRole("heading", { name: "Work In Progress" })).toBeDefined();
+    for (const title of ["Personal first", "Personal second"]) {
+      expect(personal.getByText(title)).toBeDefined();
+      expect(work.queryByText(title)).toBeNull();
+    }
+    for (const title of ["Work first", "Work second"]) {
+      expect(work.getByText(title)).toBeDefined();
+      expect(personal.queryByText(title)).toBeNull();
+    }
+    expect(screen.queryByRole("heading", { name: "In Progress" })).toBeNull();
+    const snapshot = within(sortableSection("Snapshot").row);
+    expect(snapshot.getByText("In Progress").parentElement!.parentElement!.textContent).toContain("4");
+    expect(screen.getByRole("button", { name: "Reorder Personal first" }).getAttribute("aria-describedby")).toBe("dashboard-in-progress-personal");
+    expect(screen.getByRole("button", { name: "Reorder Work first" }).getAttribute("aria-describedby")).toBe("dashboard-in-progress-work");
+  });
+
+  test.each(["PERSONAL", "WORK"] as const)("shows the other group's empty state with a %s task", (boardGroup) => {
+    render(<DashboardOverview data={dashboardSnapshot({ inProgressTasks: [taskSummary({ boardGroup })] })} />);
+    const label = boardGroup === "WORK" ? "Work In Progress" : "Personal In Progress";
+    const otherLabel = boardGroup === "WORK" ? "Personal In Progress" : "Work In Progress";
+    expect(within(sortableSection(label).row).getByText("Draft launch checklist")).toBeDefined();
+    expect(within(sortableSection(label).row).queryByText("Nothing in progress right now.")).toBeNull();
+    expect(within(sortableSection(otherLabel).row).getByText("Nothing in progress right now.")).toBeDefined();
+  });
+
+  test.each(["Personal", "Work"])("reorders only %s ids while the other card keeps its own state", async (group) => {
+    fetchMock.mockResolvedValueOnce(apiResponse({ ok: true }));
+    render(<DashboardOverview data={dashboardSnapshot({ inProgressTasks: groupedTasks() })} />);
+    const first = sortableTaskRow(`${group} first`);
+    const second = sortableTaskRow(`${group} second`);
+    await dragFirstRowAfterSecond(first.row, second.row, first.handle);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/dashboard/in-progress/reorder");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ taskIds: [`${group.toLowerCase()}-second`, `${group.toLowerCase()}-first`] });
+    const other = group === "Personal" ? "Work" : "Personal";
+    expect(within(sortableSection(`${other} In Progress`).row).getAllByRole("button", { name: /^Reorder / }).map((button) => button.getAttribute("aria-label"))).toEqual([
+      `Reorder ${other} In Progress section`, `Reorder ${other} first`, `Reorder ${other} second`,
+    ]);
+    expect(within(sortableSection(`${group} In Progress`).row).getAllByRole("button", { name: /^Reorder / }).map((button) => button.getAttribute("aria-label"))).toEqual([
+      `Reorder ${group} In Progress section`, `Reorder ${group} second`, `Reorder ${group} first`,
+    ]);
+  });
+
+  test.each(["Personal", "Work"])("mark-done and Undo restore only the %s card", async (group) => {
+    fetchMock.mockResolvedValue(apiResponse({ ok: true }));
+    render(<ToastProvider><DashboardOverview data={dashboardSnapshot({ inProgressTasks: groupedTasks() })} /></ToastProvider>);
+    fireEvent.click(screen.getByRole("button", { name: `Mark ${group} first done` }));
+    await screen.findByRole("button", { name: "Undo" });
+    expect(screen.queryByText(`${group} first`)).toBeNull();
+    const other = group === "Personal" ? "Work" : "Personal";
+    expect(within(sortableSection(`${other} In Progress`).row).getByText(`${other} first`)).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(within(sortableSection(`${group} In Progress`).row).getByText(`${group} first`)).toBeDefined());
+    expect(fetchMock.mock.calls[0][0]).toBe(`/api/tasks/${group.toLowerCase()}-first/done`);
+    expect(fetchMock.mock.calls[1][0]).toBe(`/api/tasks/${group.toLowerCase()}-first`);
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ status: "IN_PROGRESS" });
+    expect(inProgressTaskOrder()).toEqual(["Personal first", "Personal second", "Work first", "Work second"]);
+  });
+
+  test.each(["Personal", "Work"])("reorder errors remain in the %s card", async (group) => {
+    fetchMock.mockResolvedValueOnce(apiResponse({}, 500));
+    render(<DashboardOverview data={dashboardSnapshot({ inProgressTasks: groupedTasks() })} />);
+    const first = sortableTaskRow(`${group} first`);
+    const second = sortableTaskRow(`${group} second`);
+    await dragFirstRowAfterSecond(first.row, second.row, first.handle);
+    const own = within(sortableSection(`${group} In Progress`).row);
+    expect(await own.findByText("Unable to save the new order.")).toBeDefined();
+    const other = group === "Personal" ? "Work" : "Personal";
+    expect(within(sortableSection(`${other} In Progress`).row).queryByText("Unable to save the new order.")).toBeNull();
+    expect(inProgressTaskOrder()).toEqual(["Personal first", "Personal second", "Work first", "Work second"]);
+  });
 });

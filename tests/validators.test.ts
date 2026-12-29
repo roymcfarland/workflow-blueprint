@@ -457,3 +457,15 @@ describe("partial task fields", () => {
     expect(taskReorderSchema.safeParse({ items: [...items, { taskId: "extra", status: "ON_DECK", sortOrder: 1000 }] }).success).toBe(false);
   });
 });
+
+describe("board dashboard group validation", () => {
+  for (const schema of [createBoardSchema, updateBoardSchema]) {
+    test.each(["PERSONAL", "WORK"])("accepts dashboard group %s", (dashboardGroup) => {
+      expect(schema.parse({ name: "Group board", dashboardGroup }).dashboardGroup).toBe(dashboardGroup);
+    });
+    test("accepts omission and rejects an unknown group", () => {
+      expect(schema.parse({ name: "Group board" }).dashboardGroup).toBeUndefined();
+      expect(schema.safeParse({ name: "Group board", dashboardGroup: "OTHER" }).success).toBe(false);
+    });
+  }
+});

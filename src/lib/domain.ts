@@ -74,8 +74,18 @@ export const themePreferenceUiMap = {
   SYSTEM: "system",
 } as const;
 
+export const boardGroups = ["PERSONAL", "WORK"] as const;
+
+export type BoardGroup = (typeof boardGroups)[number];
+
+export const boardGroupLabels: Record<BoardGroup, string> = {
+  PERSONAL: "Personal",
+  WORK: "Work",
+};
+
 export const starterBoard = {
   slug: "personal",
+  dashboardGroup: "PERSONAL",
   name: "Personal",
   iconKey: "personal",
   description: "Personal life admin, routines, and long-range goals.",
@@ -85,18 +95,21 @@ export const boardDefinitions = [
   starterBoard,
   {
     slug: "bag-end",
+    dashboardGroup: "PERSONAL",
     name: "Bag End",
     iconKey: "home",
     description: "Hobbit-hole comforts, the garden, and a well-stocked pantry.",
   },
   {
     slug: "the-adventure",
+    dashboardGroup: "WORK",
     name: "The Adventure",
     iconKey: "compass",
     description: "There and back again — the road to the Lonely Mountain with thirteen dwarves and a wizard.",
   },
   {
     slug: "there-and-back-again",
+    dashboardGroup: "WORK",
     name: "There & Back Again",
     iconKey: "book",
     description: "Writing my memoir — a hobbit's tale, one chapter at a time.",

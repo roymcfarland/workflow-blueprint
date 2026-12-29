@@ -20,6 +20,7 @@ import {
   slugify,
   themePreferenceDbMap,
   themePreferenceUiMap,
+  type BoardGroup,
   type ItemPriority,
   type RecurrencePattern,
   type TaskStatus,
@@ -186,6 +187,7 @@ export type SerializedTask = {
 };
 
 export type BoardSnapshot = {
+  dashboardGroup?: BoardGroup;
   id: string;
   slug: string;
   name: string;
@@ -203,6 +205,7 @@ export type DashboardSubtaskSummary = {
 };
 
 export type DashboardTaskSummary = {
+  boardGroup?: BoardGroup;
   id: string;
   title: string;
   status: TaskStatus;
@@ -760,6 +763,7 @@ export async function getDashboardSnapshot(userId: string): Promise<DashboardSna
   const allTasks = boards.flatMap((board) =>
     board.tasks.map((task) => ({
       ...task,
+      boardGroup: board.dashboardGroup,
       boardSlug: board.slug,
       boardName: board.name,
       boardIconKey: board.iconKey,
@@ -788,6 +792,7 @@ export async function getDashboardSnapshot(userId: string): Promise<DashboardSna
       status: task.status,
       priority: task.priority as ItemPriority,
       dueDate: task.dueDate?.toISOString() ?? null,
+      boardGroup: task.boardGroup,
       boardSlug: task.boardSlug,
       boardName: task.boardName,
       boardIconKey: task.boardIconKey,
@@ -1095,6 +1100,7 @@ export async function getBoardSnapshot(userId: string, slug: string): Promise<Bo
     name: board.name,
     description: board.description,
     accentColor: board.accentColor,
+    dashboardGroup: board.dashboardGroup,
     iconKey: board.iconKey,
     noteContent: board.note?.content ?? "",
     tasks: board.tasks.map(serializeTask),
@@ -2156,6 +2162,7 @@ export async function createBoardForUser(userId: string, input: CreateBoardInput
       description: input.description ?? null,
       iconKey: input.iconKey,
       accentColor: input.accentColor ?? null,
+      dashboardGroup: input.dashboardGroup,
       sortOrder: (maxSort?.sortOrder ?? -1) + 1,
     },
     select: {
@@ -2194,6 +2201,7 @@ export async function updateBoardForUser(userId: string, currentSlug: string, in
     data: {
       ...(input.name !== undefined ? { name: input.name, slug: newSlug } : {}),
       ...(input.iconKey !== undefined ? { iconKey: input.iconKey } : {}),
+      ...(input.dashboardGroup !== undefined ? { dashboardGroup: input.dashboardGroup } : {}),
       ...(input.accentColor !== undefined ? { accentColor: input.accentColor } : {}),
       ...(input.description !== undefined ? { description: input.description } : {}),
     },
@@ -2262,6 +2270,7 @@ async function createUserWithStarterBoards(
       slug: starterBoard.slug,
       description: starterBoard.description,
       iconKey: starterBoard.iconKey,
+      dashboardGroup: starterBoard.dashboardGroup,
       sortOrder: 0,
     },
   });
@@ -2411,6 +2420,7 @@ export async function provisionDemoUser() {
           slug: board.slug,
           description: board.description,
           iconKey: board.iconKey,
+          dashboardGroup: board.dashboardGroup,
           sortOrder: board.sortOrder,
           note: {
             create: {

@@ -3818,6 +3818,7 @@ export function BoardWorkspace({
                 board={{
                   id: board.id,
                   accentColor: board.accentColor,
+                  dashboardGroup: board.dashboardGroup,
                   description: board.description,
                   iconKey: board.iconKey,
                   name: board.name,

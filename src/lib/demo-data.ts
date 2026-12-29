@@ -211,6 +211,7 @@ export function expandDemoSeed() {
       slug: board.slug,
       name: metadata.name,
       iconKey: metadata.iconKey,
+      dashboardGroup: metadata.dashboardGroup,
       description: metadata.description,
       sortOrder: boardIndex,
       noteContent: board.noteLines.map((line) => `• ${line}`).join("\n"),

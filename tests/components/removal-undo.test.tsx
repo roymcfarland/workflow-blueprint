@@ -139,9 +139,10 @@ for (const site of ["board subtask", "checklist", "dashboard subtask"] as const)
   });
 }
 
-test("workspace shows the description and supplies it to the edit dialog", () => {
-  render(<BoardWorkspace board={board(task())} />);
+test("workspace shows the description and supplies it and the Dashboard group to the edit dialog", () => {
+  render(<BoardWorkspace board={{ ...board(task()), dashboardGroup: "WORK" }} />);
   expect(screen.getByText("Current board description")).toBeDefined();
   fireEvent.click(screen.getByRole("button", { name: "Edit Board" }));
   expect((screen.getByRole("textbox", { name: "Description (optional)" }) as HTMLTextAreaElement).value).toBe("Current board description");
+  expect(screen.getByRole("button", { name: "Work", pressed: true })).toBeDefined();
 });

@@ -87,7 +87,8 @@ const DASHBOARD_SECTION_ORDER_KEY = `${DASHBOARD_PREF_NAMESPACE}.section-order`;
 
 export type DashboardSectionId =
   | "snapshot"
-  | "in-progress"
+  | "in-progress-personal"
+  | "in-progress-work"
   | "overdue-due-soon"
   | "this-week"
   | "recently-completed"
@@ -96,8 +97,9 @@ export type DashboardSectionId =
   | "active-tokens";
 export const DASHBOARD_SECTION_ORDER_DEFAULT: DashboardSectionId[] = [
   "snapshot",
-  "in-progress",
   "overdue-due-soon",
+  "in-progress-personal",
+  "in-progress-work",
   "this-week",
   "recently-completed",
   "needs-attention",
@@ -107,7 +109,8 @@ export const DASHBOARD_SECTION_ORDER_DEFAULT: DashboardSectionId[] = [
 
 const isDashboardSectionId = (value: unknown): value is DashboardSectionId =>
   value === "snapshot" ||
-  value === "in-progress" ||
+  value === "in-progress-personal" ||
+  value === "in-progress-work" ||
   value === "overdue-due-soon" ||
   value === "this-week" ||
   value === "recently-completed" ||
@@ -131,7 +134,10 @@ export function readDashboardSectionOrder(): DashboardSectionId[] | null {
       return null;
     }
 
-    const unique = Array.from(new Set(parsed.filter(isDashboardSectionId)));
+    const upgraded = parsed.flatMap((id: unknown) =>
+      id === "in-progress" ? ["in-progress-personal", "in-progress-work"] : [id],
+    );
+    const unique = Array.from(new Set(upgraded.filter(isDashboardSectionId)));
     return unique.length === DASHBOARD_SECTION_ORDER_DEFAULT.length ? unique : null;
   } catch {
     return null;

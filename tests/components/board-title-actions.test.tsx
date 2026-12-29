@@ -99,6 +99,7 @@ describe("BoardTitleActions", () => {
     expect(request.method).toBe("PATCH");
     expect(request.headers).toEqual({ "Content-Type": "application/json" });
     expect(JSON.parse(request.body as string)).toEqual({
+      dashboardGroup: "PERSONAL",
       description: "",
       iconKey: "briefcase",
       name: "Launch Plan Updated",
@@ -167,6 +168,7 @@ describe("BoardTitleActions", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     const [, request] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(JSON.parse(request.body as string)).toEqual({
+      dashboardGroup: "PERSONAL",
       description: "",
       accentColor: accentColor.getAttribute("title"),
       iconKey: "calendar",
@@ -288,7 +290,7 @@ describe("board edit description", () => {
     fireEvent.change(field, { target: { value: description } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(navigationMock.refresh).toHaveBeenCalledTimes(1));
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ name: board.name, iconKey: board.iconKey, description });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ dashboardGroup: "PERSONAL", name: board.name, iconKey: board.iconKey, description });
   });
 
   test("retains the edited description after a failed save", async () => {
@@ -319,4 +321,21 @@ describe("device draft cleanup on board deletion", () => {
     expect(localStorage.getItem("wb.note-draft.other-board")).not.toBeNull();
     expect(navigationMock.push).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
   });
+});
+
+test.each([undefined, "PERSONAL", "WORK"] as const)("preselects Dashboard group %s and sends a changed group", async (dashboardGroup) => {
+  fetchMock.mockResolvedValueOnce(apiResponse({ ok: true }));
+  render(<BoardTitleActions board={{ ...board, dashboardGroup }} />);
+  openEditDialog();
+  const initial = dashboardGroup === "WORK" ? "Work" : "Personal";
+  const next = dashboardGroup === "WORK" ? "Personal" : "Work";
+  expect(screen.getByText("Dashboard group")).toBeDefined();
+  expect(screen.getByRole("button", { name: initial, pressed: true })).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: next, pressed: false }));
+  expect(screen.getByRole("button", { name: next, pressed: true })).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  expect(fetchMock.mock.calls[0][0]).toBe("/api/boards/manage/launch-plan");
+  expect(fetchMock.mock.calls[0][1].method).toBe("PATCH");
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ name: board.name, iconKey: board.iconKey, description: "", dashboardGroup: next.toUpperCase() });
 });
