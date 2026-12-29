@@ -97,7 +97,7 @@ describe("BoardManagement", () => {
     expect(url).toBe("/api/boards/manage");
     expect(request.method).toBe("POST");
     expect(request.headers).toEqual({ "Content-Type": "application/json" });
-    expect(JSON.parse(request.body as string)).toEqual({ iconKey: "briefcase", name: "Launch Plan" });
+    expect(JSON.parse(request.body as string)).toEqual({ dashboardGroup: "PERSONAL", iconKey: "briefcase", name: "Launch Plan" });
     await waitFor(() => expect(navigationMock.refresh).toHaveBeenCalledTimes(1));
     expect(screen.getByRole("button", { name: "New Board" })).toBeDefined();
   });
@@ -119,6 +119,7 @@ describe("BoardManagement", () => {
     expect(url).toBe("/api/boards/manage");
     expect(request.method).toBe("POST");
     expect(JSON.parse(request.body as string)).toEqual({
+      dashboardGroup: "PERSONAL",
       accentColor: "#4f78e6",
       iconKey: "rocket",
       name: "Rocket Launch",
@@ -187,7 +188,7 @@ describe("board create description", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
     await waitFor(() => expect(navigationMock.refresh).toHaveBeenCalledTimes(1));
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
-      name: "Launch", iconKey: "briefcase", ...(description.trim() ? { description: "Launch context" } : {}),
+      dashboardGroup: "PERSONAL", name: "Launch", iconKey: "briefcase", ...(description.trim() ? { description: "Launch context" } : {}),
     });
   });
 
@@ -204,6 +205,20 @@ describe("board create description", () => {
     fireEvent.change(field, { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
     await waitFor(() => expect(navigationMock.refresh).toHaveBeenCalledTimes(1));
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ name: "Launch", iconKey: "briefcase" });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ dashboardGroup: "PERSONAL", name: "Launch", iconKey: "briefcase" });
   });
+});
+
+test("Dashboard group defaults to Personal and sends the selected Work group", async () => {
+  fetchMock.mockResolvedValueOnce(apiResponse({ ok: true }));
+  render(<BoardManagement />);
+  openCreateForm();
+  expect(screen.getByText("Dashboard group")).toBeDefined();
+  expect(screen.getByRole("button", { name: "Personal", pressed: true })).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "Work", pressed: false }));
+  expect(screen.getByRole("button", { name: "Work", pressed: true })).toBeDefined();
+  fireEvent.change(screen.getByPlaceholderText("Board name"), { target: { value: "Work board" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ name: "Work board", iconKey: "briefcase", dashboardGroup: "WORK" });
 });

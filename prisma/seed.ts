@@ -86,6 +86,7 @@ async function seed() {
         slug: board.slug,
         description: board.description,
         iconKey: board.iconKey,
+        dashboardGroup: board.dashboardGroup,
         sortOrder: board.sortOrder,
       },
     });

@@ -76,6 +76,11 @@ model User {
   apiTokens           ApiToken[]          @relation("ApiTokenCreator")
 }
 
+enum BoardGroup {
+  PERSONAL
+  WORK
+}
+
 model Board {
   id          String     @id
   userId      String
@@ -84,6 +89,7 @@ model Board {
   description String?
   iconKey     String
   accentColor String?
+  dashboardGroup BoardGroup @default(PERSONAL)
   sortOrder   Int
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt

@@ -150,8 +150,9 @@ describe("board preferences", () => {
   test("DASHBOARD_SECTION_ORDER_DEFAULT contains the dashboard sections in default order", () => {
     expect(DASHBOARD_SECTION_ORDER_DEFAULT).toEqual([
       "snapshot",
-      "in-progress",
       "overdue-due-soon",
+      "in-progress-personal",
+      "in-progress-work",
       "this-week",
       "recently-completed",
       "needs-attention",
@@ -172,7 +173,8 @@ describe("board preferences", () => {
 
   test("readDashboardSectionOrder returns a written dashboard section order", () => {
     writeDashboardSectionOrder([
-      "in-progress",
+      "in-progress-personal",
+      "in-progress-work",
       "snapshot",
       "overdue-due-soon",
       "this-week",
@@ -183,7 +185,8 @@ describe("board preferences", () => {
     ]);
 
     expect(readDashboardSectionOrder()).toEqual([
-      "in-progress",
+      "in-progress-personal",
+      "in-progress-work",
       "snapshot",
       "overdue-due-soon",
       "this-week",
@@ -195,7 +198,7 @@ describe("board preferences", () => {
   });
 
   test("readDashboardSectionOrder falls back to the default when a stored order predates a new section", () => {
-    localStorage.setItem("wb.dashboard.section-order", JSON.stringify(["in-progress", "snapshot"]));
+    localStorage.setItem("wb.dashboard.section-order", JSON.stringify(["in-progress-personal", "in-progress-work", "snapshot"]));
 
     expect(readDashboardSectionOrder()).toBeNull();
   });
@@ -209,7 +212,8 @@ describe("board preferences", () => {
         "recently-completed",
         "this-week",
         "overdue-due-soon",
-        "in-progress",
+        "in-progress-personal",
+        "in-progress-work",
         "snapshot",
       ]),
     );
@@ -220,7 +224,7 @@ describe("board preferences", () => {
   test("readDashboardSectionOrder falls back to the default when a stored order predates this-week", () => {
     localStorage.setItem(
       "wb.dashboard.section-order",
-      JSON.stringify(["overdue-due-soon", "in-progress", "snapshot"]),
+      JSON.stringify(["overdue-due-soon", "in-progress-personal", "in-progress-work", "snapshot"]),
     );
 
     expect(readDashboardSectionOrder()).toBeNull();
@@ -229,7 +233,7 @@ describe("board preferences", () => {
   test("readDashboardSectionOrder falls back to the default when a stored order predates recently-completed", () => {
     localStorage.setItem(
       "wb.dashboard.section-order",
-      JSON.stringify(["this-week", "overdue-due-soon", "in-progress", "snapshot"]),
+      JSON.stringify(["this-week", "overdue-due-soon", "in-progress-personal", "in-progress-work", "snapshot"]),
     );
 
     expect(readDashboardSectionOrder()).toBeNull();
@@ -242,7 +246,8 @@ describe("board preferences", () => {
         "recently-completed",
         "this-week",
         "overdue-due-soon",
-        "in-progress",
+        "in-progress-personal",
+        "in-progress-work",
         "snapshot",
       ]),
     );
@@ -254,7 +259,8 @@ describe("board preferences", () => {
     localStorage.setItem(
       "wb.dashboard.section-order",
       JSON.stringify([
-        "in-progress",
+        "in-progress-personal",
+        "in-progress-work",
         "snapshot",
         "on-deck",
         "overdue-due-soon",
@@ -267,7 +273,8 @@ describe("board preferences", () => {
     );
 
     expect(readDashboardSectionOrder()).toEqual([
-      "in-progress",
+      "in-progress-personal",
+      "in-progress-work",
       "snapshot",
       "overdue-due-soon",
       "this-week",
@@ -286,7 +293,8 @@ describe("board preferences", () => {
         "recently-completed",
         "this-week",
         "overdue-due-soon",
-        "in-progress",
+        "in-progress-personal",
+        "in-progress-work",
         "snapshot",
       ]),
     );
@@ -301,4 +309,16 @@ describe("board preferences", () => {
     localStorage.setItem("wb.dashboard.section-order", "not json");
     expect(readDashboardSectionOrder()).toBeNull();
   });
+});
+
+test("upgrades a complete legacy section order in place away from the second slot", () => {
+  localStorage.setItem("wb.dashboard.section-order", JSON.stringify([
+    "board-health", "snapshot", "this-week", "in-progress", "overdue-due-soon",
+    "recently-completed", "needs-attention", "active-tokens",
+  ]));
+  expect(readDashboardSectionOrder()).toEqual([
+    "board-health", "snapshot", "this-week", "in-progress-personal", "in-progress-work",
+    "overdue-due-soon", "recently-completed", "needs-attention", "active-tokens",
+  ]);
+  localStorage.clear();
 });

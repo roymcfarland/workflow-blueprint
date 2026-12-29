@@ -4,7 +4,7 @@ import { appFetch, isRequestFailure } from "@/lib/client-fetch";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { createContext, useContext, useEffect, useRef, useState, type Dispatch, type SetStateAction, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction, type KeyboardEvent, type ReactNode } from "react";
 import {
   closestCenter,
   DndContext,
@@ -339,9 +339,13 @@ function restoreTask(items: DashboardTaskSummary[], previous: DashboardTaskSumma
 }
 
 function InProgressPanel({
+  title,
+  dndId,
   tasks,
   dragHandle,
 }: {
+  title: string;
+  dndId: string;
   tasks: DashboardTaskSummary[];
   dragHandle?: ReactNode;
 }) {
@@ -444,7 +448,7 @@ function InProgressPanel({
           <div className="flex items-center gap-2">
             {dragHandle}
             <h2 className="blueprint-display text-xl text-text-primary sm:text-2xl">
-              In Progress
+              {title}
             </h2>
           </div>
           <ClipboardList className="h-5 w-5 text-text-muted" />
@@ -459,7 +463,7 @@ function InProgressPanel({
         ) : (
           <DndContext
             collisionDetection={closestCenter}
-            id="dashboard-in-progress"
+            id={dndId}
             onDragEnd={handleDragEnd}
             sensors={sensors}
           >
@@ -1587,6 +1591,14 @@ function SortableSection({
 
 function DashboardSections({ data, isAdmin }: { data: DashboardSnapshot; isAdmin: boolean }) {
   const [order, setOrder] = useState<DashboardSectionId[]>(DASHBOARD_SECTION_ORDER_DEFAULT);
+  const personalTasks = useMemo(
+    () => data.inProgressTasks.filter((task) => task.boardGroup !== "WORK"),
+    [data.inProgressTasks],
+  );
+  const workTasks = useMemo(
+    () => data.inProgressTasks.filter((task) => task.boardGroup === "WORK"),
+    [data.inProgressTasks],
+  );
   const overdueDueSoonPanelKey = getTaskListKey([
     ...data.overdueTasks,
     ...data.dueTodayTasks,
@@ -1730,14 +1742,31 @@ function DashboardSections({ data, isAdmin }: { data: DashboardSnapshot; isAdmin
               );
             }
 
-            /* v8 ignore if */
-            if (id === "in-progress") {
+            if (id === "in-progress-personal") {
               return (
-                <SortableSection id="in-progress" key="in-progress" label="In Progress">
+                <SortableSection id="in-progress-personal" key="in-progress-personal" label="Personal In Progress">
                   {(handle) => (
                     <InProgressPanel
                       dragHandle={handle}
-                      tasks={data.inProgressTasks}
+                      title="Personal In Progress"
+                      dndId="dashboard-in-progress-personal"
+                      tasks={personalTasks}
+                    />
+                  )}
+                </SortableSection>
+              );
+            }
+
+            /* v8 ignore if */
+            if (id === "in-progress-work") {
+              return (
+                <SortableSection id="in-progress-work" key="in-progress-work" label="Work In Progress">
+                  {(handle) => (
+                    <InProgressPanel
+                      dragHandle={handle}
+                      title="Work In Progress"
+                      dndId="dashboard-in-progress-work"
+                      tasks={workTasks}
                     />
                   )}
                 </SortableSection>

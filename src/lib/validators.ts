@@ -3,6 +3,7 @@ import {
   ATTACHMENT_MAX_BYTES,
   boardAccentPalette,
   boardIconKeys,
+  boardGroups,
   boardStatuses,
   itemPriorities,
   labelColorPalette,
@@ -384,6 +385,7 @@ export const profileSchema = z
   });
 
 export const createBoardSchema = z.object({
+  dashboardGroup: z.enum(boardGroups).optional(),
   name: z
     .string()
     .trim()
@@ -401,6 +403,7 @@ export const createBoardSchema = z.object({
 });
 
 export const updateBoardSchema = z.object({
+  dashboardGroup: z.enum(boardGroups).optional(),
   name: z
     .string()
     .trim()
