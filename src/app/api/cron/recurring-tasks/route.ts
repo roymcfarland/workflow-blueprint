@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { purgeExpiredDemoUsers, rolloverDueRecurringTasks } from "@/lib/data";
+import { purgeExpiredDemoUsers, rolloverDueRecurringTasks, startDueTasks } from "@/lib/data";
 
 export async function GET(request: Request) {
   const authHeader = request.headers.get("authorization");
@@ -12,6 +12,15 @@ export async function GET(request: Request) {
 
   const { rolledOverTaskIds, skippedTaskIds } = await rolloverDueRecurringTasks();
 
+  let startedTaskIds: string[] = [];
+  let startError: string | null = null;
+
+  try {
+    ({ startedTaskIds } = await startDueTasks());
+  } catch (error) {
+    startError = error instanceof Error ? error.message : "Unable to start due tasks.";
+  }
+
   let purgedDemoUserCount: number | null = null;
   let purgeError: string | null = null;
 
@@ -22,6 +31,9 @@ export async function GET(request: Request) {
   }
 
   return NextResponse.json({
+    startedCount: startedTaskIds.length,
+    startedTaskIds,
+    startError,
     purgeError,
     purgedDemoUserCount,
     rolledOverCount: rolledOverTaskIds.length,

@@ -6,11 +6,12 @@ vi.mock("@/lib/data", async (importOriginal) => {
   return {
     ...actual,
     purgeExpiredDemoUsers: vi.fn(actual.purgeExpiredDemoUsers),
+    startDueTasks: vi.fn(actual.startDueTasks),
   };
 });
 
 import { GET } from "@/app/api/cron/recurring-tasks/route";
-import { createTaskForBoard, purgeExpiredDemoUsers as purgeExpiredDemoUsersData } from "@/lib/data";
+import { createTaskForBoard, purgeExpiredDemoUsers as purgeExpiredDemoUsersData, startDueTasks } from "@/lib/data";
 import { prisma } from "@/lib/db";
 import { starterBoard } from "@/lib/domain";
 import { createTestBoard, createTestUser, resetDatabase } from "../helpers/database";
@@ -60,11 +61,18 @@ describe("GET /api/cron/recurring-tasks", () => {
       title: "Stale daily task",
     });
 
+    const pending = await prisma.task.create({ data: {
+      id: "due-one-off", boardId: (await prisma.board.findFirstOrThrow({ where: { userId: user.id } })).id,
+      title: "Due one-off", status: "ICE_BOX", sortOrder: 0, dueDate: new Date("2026-01-01"),
+    } });
     const response = await GET(cronRequest(`Bearer ${process.env.CRON_SECRET}`));
     expect(response.status).toBe(200);
 
     const body = await response.json();
     expect(body).toEqual({
+      startError: null,
+      startedCount: 1,
+      startedTaskIds: [pending.id],
       purgeError: null,
       purgedDemoUserCount: 1,
       rolledOverCount: 1,
@@ -72,6 +80,8 @@ describe("GET /api/cron/recurring-tasks", () => {
       skippedCount: 0,
       skippedTaskIds: [],
     });
+    const rolled = await prisma.task.findUniqueOrThrow({ where: { id: task.id } });
+    expect(rolled.autoStartedDueDate).toEqual(rolled.dueDate);
     await expect(
       prisma.user.findUnique({ where: { id: expiredDemoUser.id } }),
     ).resolves.toBeNull();
@@ -91,10 +101,17 @@ describe("GET /api/cron/recurring-tasks", () => {
     });
     vi.mocked(purgeExpiredDemoUsersData).mockRejectedValueOnce(new Error("Demo purge failed."));
 
+    const pending = await prisma.task.create({ data: {
+      id: "due-one-off", boardId: (await prisma.board.findFirstOrThrow({ where: { userId: user.id } })).id,
+      title: "Due one-off", status: "ICE_BOX", sortOrder: 0, dueDate: new Date("2026-01-01"),
+    } });
     const response = await GET(cronRequest(`Bearer ${process.env.CRON_SECRET}`));
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
+      startError: null,
+      startedCount: 1,
+      startedTaskIds: [pending.id],
       purgeError: "Demo purge failed.",
       purgedDemoUserCount: null,
       rolledOverCount: 1,
@@ -122,6 +139,9 @@ describe("GET /api/cron/recurring-tasks", () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
+      startError: null,
+      startedCount: 0,
+      startedTaskIds: [],
       purgeError: "Unable to purge expired demo accounts.",
       purgedDemoUserCount: null,
       rolledOverCount: 0,
@@ -130,4 +150,22 @@ describe("GET /api/cron/recurring-tasks", () => {
       skippedTaskIds: [],
     });
   });
+
+  test.each([
+    [new Error("Start failed."), "Start failed."],
+    ["failure", "Unable to start due tasks."],
+  ])("still purges when starting rejects with %s", async (error, message) => {
+    const expired = await createTestUser();
+    await prisma.user.update({ where: { id: expired.id }, data: { demoExpiresAt: new Date(0) } });
+    vi.mocked(startDueTasks).mockRejectedValueOnce(error);
+    const response = await GET(cronRequest(`Bearer ${process.env.CRON_SECRET}`));
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      startError: message, startedCount: 0, startedTaskIds: [],
+      purgeError: null, purgedDemoUserCount: 1,
+      rolledOverCount: 0, rolledOverTaskIds: [], skippedCount: 0, skippedTaskIds: [],
+    });
+    expect(await prisma.user.findUnique({ where: { id: expired.id } })).toBeNull();
+  });
+
 });

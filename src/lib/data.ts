@@ -595,6 +595,52 @@ export async function rolloverDueRecurringTasks(referenceDate: Date = new Date()
   });
 }
 
+export async function startDueTasks(referenceDate: Date = new Date()) {
+  const today = startOfUtcDay(referenceDate);
+
+  return prisma.$transaction(async (tx) => {
+    const unhandledDue: Prisma.TaskWhereInput = {
+      dueDate: { lte: today },
+      OR: [
+        { autoStartedDueDate: null },
+        { NOT: { autoStartedDueDate: { equals: tx.task.fields.dueDate } } },
+      ],
+    };
+    const tasks = await tx.task.findMany({
+      where: {
+        AND: [unhandledDue, visibleTasksWhere(referenceDate)],
+        status: { in: [PrismaTaskStatus.ICE_BOX, PrismaTaskStatus.ON_DECK] },
+      },
+      orderBy: [{ boardId: "asc" }, { sortOrder: "asc" }, { id: "asc" }],
+    });
+    const startedTaskIds: string[] = [];
+
+    for (const task of tasks) {
+      await tx.task.update({
+        where: { id: task.id },
+        data: {
+          status: PrismaTaskStatus.IN_PROGRESS,
+          sortOrder: await nextSortOrderForStatus(tx, task.boardId, PrismaTaskStatus.IN_PROGRESS),
+          autoStartedDueDate: task.dueDate,
+        },
+      });
+      startedTaskIds.push(task.id);
+    }
+
+    const inProgressTasks = await tx.task.findMany({
+      where: { AND: [unhandledDue], status: PrismaTaskStatus.IN_PROGRESS },
+    });
+    for (const task of inProgressTasks) {
+      await tx.task.update({
+        where: { id: task.id },
+        data: { autoStartedDueDate: task.dueDate, updatedAt: task.updatedAt },
+      });
+    }
+
+    return { startedTaskIds };
+  });
+}
+
 function statusDates(status: TaskStatus, existing?: { completedAt: Date | null; archivedAt: Date | null }) {
   const now = new Date();
 
@@ -1127,11 +1173,16 @@ export async function createTaskForBoard(userId: string, boardSlug: string, inpu
         throw new Error(`This board has reached the maximum of ${MAX_TASKS_PER_BOARD} tasks.`);
       }
 
-      const { completedAt, archivedAt } = statusDates(input.status);
+      const dueDate = parseDueDate(input.dueDate);
+      const isDue = dueDate !== null && dueDate <= startOfUtcDay(new Date());
+      const status = isDue && (input.status === "ICE_BOX" || input.status === "ON_DECK")
+        ? "IN_PROGRESS"
+        : input.status;
+      const { completedAt, archivedAt } = statusDates(status);
       const sortOrder = await nextSortOrderForStatus(
         tx,
         board.id,
-        input.status as PrismaTaskStatus,
+        status as PrismaTaskStatus,
       );
 
       const task = await tx.task.create({
@@ -1140,11 +1191,12 @@ export async function createTaskForBoard(userId: string, boardSlug: string, inpu
           boardId: board.id,
           title: input.title,
           description: input.description,
-          status: input.status as PrismaTaskStatus,
+          status: status as PrismaTaskStatus,
           priority: input.priority as PrismaItemPriority,
           recurrence: input.recurrence as PrismaRecurrencePattern,
           sortOrder,
-          dueDate: parseDueDate(input.dueDate),
+          dueDate,
+          autoStartedDueDate: isDue && status === "IN_PROGRESS" ? dueDate : null,
           completedAt,
           archivedAt,
           subtasks: {
@@ -1187,15 +1239,23 @@ export async function updateTaskFieldsForUser(
         throw new Error("Task not found.");
       }
 
-      const statusChanged = fields.status !== undefined && fields.status !== task.status;
+      const dueDate = fields.dueDate === undefined ? undefined : parseDueDate(fields.dueDate);
+      const dueDateChanged = dueDate !== undefined && dueDate?.getTime() !== task.dueDate?.getTime();
+      const requestedStatus = fields.status ?? task.status;
+      const autoStart = dueDateChanged && dueDate !== null && dueDate <= startOfUtcDay(new Date()) &&
+        (requestedStatus === "ICE_BOX" || requestedStatus === "ON_DECK");
+      const status = autoStart ? "IN_PROGRESS" : requestedStatus;
+      const statusChanged = status !== task.status;
       const updatedTask = await tx.task.update({
         where: { id: taskId },
         data: {
           ...fields,
-          dueDate: fields.dueDate === undefined ? undefined : parseDueDate(fields.dueDate),
+          dueDate,
+          status,
+          ...(autoStart ? { autoStartedDueDate: dueDate } : {}),
           ...(statusChanged ? {
-            sortOrder: await nextSortOrderForStatus(tx, task.boardId, fields.status!),
-            ...statusDates(fields.status!, task),
+            sortOrder: await nextSortOrderForStatus(tx, task.boardId, status),
+            ...statusDates(status, task),
           } : {}),
         },
         include: taskInclude,
