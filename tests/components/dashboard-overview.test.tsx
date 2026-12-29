@@ -1643,3 +1643,29 @@ describe("Personal and Work in-progress cards", () => {
     expect(inProgressTaskOrder()).toEqual(["Personal first", "Personal second", "Work first", "Work second"]);
   });
 });
+
+test("rows with and without subtasks reserve the same leading width", () => {
+  render(
+    <DashboardOverview
+      data={dashboardSnapshot({
+        inProgressTasks: [
+          taskSummary({
+            id: "task-parent",
+            subtasks: [{ id: "subtask-one", isComplete: false, title: "First step" }],
+            title: "Parent task",
+          }),
+          taskSummary({ id: "task-plain", title: "Plain task" }),
+        ],
+      })}
+    />,
+  );
+
+  const caret = screen.getByRole("button", { name: "Show subtasks for Parent task" });
+  const spacer = screen.getByRole("button", { name: "Reorder Plain task" }).previousElementSibling as HTMLElement;
+
+  expect(spacer.getAttribute("aria-hidden")).toBe("true");
+  for (const size of ["h-6", "w-6", "shrink-0"]) {
+    expect(caret.classList.contains(size)).toBe(true);
+    expect(spacer.classList.contains(size)).toBe(true);
+  }
+});
