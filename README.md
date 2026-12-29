@@ -73,7 +73,7 @@ Set local variables in `.env.local` or export them in the shell. Set deployment 
 | `RESEND_API_KEY`, `EMAIL_FROM` | Sends welcome, invitation, and reset emails. Local flows can return preview links for invitations and resets when email is unconfigured. | Production-mode runtime | Local, Vercel |
 | `EXTERNAL_API_KEY` | Configures the REST API and authenticates the legacy read-only integration. MCP accepts per-user tokens independently. | To use external REST | Local, Vercel |
 | `EXTERNAL_USER_ID` | Selects the legacy REST account. Defaults to the seeded demo user. | Optional | Local, Vercel |
-| `CRON_SECRET` | Authenticates the recurring-task cron request. Vercel supplies it as a bearer token. | For scheduled rollover and demo cleanup | Local if testing the route, Vercel Production |
+| `CRON_SECRET` | Authenticates the recurring-task cron request. Vercel supplies it as a bearer token. | For scheduled rollover, due-task starts and demo cleanup | Local if testing the route, Vercel Production |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET` | Enable task attachments in a private Supabase Storage bucket. See [Q4 in PROJECT.md](./PROJECT.md#q4-is-supabase-postgres-mandatory-for-production-or-is-any-postgresql-compatible-database-acceptable). | For attachments | Local, Vercel |
 | `DEMO_USER_PASSWORD` | Password used by the persistent demo seed. | For seeding | Seed command environment |
 | `ALLOW_PRODUCTION_SEED` | Explicitly permits the seed to run in production. | For intentional production seeding | Seed command environment |
@@ -109,9 +109,11 @@ At config time, `SUPABASE_CA_PEM` is materialized as a public, mode-0644 PEM in 
 
 ## Recurring Tasks
 
-Vercel Cron runs `/api/cron/recurring-tasks` daily at 09:00 UTC. The job rolls over recurring tasks whose full interval has elapsed. It resets each due recurring task in place to `dueDate` today and `IN_PROGRESS`, clears `completedAt`/`archivedAt`, and marks all subtasks incomplete, regardless of whether the task was previously open, done, or archived. Tasks deleted during rollover are reported as skipped. After rollover commits, the job attempts to purge expired demo accounts and reports purge errors separately.
+Vercel Cron runs `/api/cron/recurring-tasks` daily at 09:00 UTC. The job rolls over recurring tasks whose full interval has elapsed. It resets each due recurring task in place to `dueDate` today and `IN_PROGRESS`, clears `completedAt`/`archivedAt`, and marks all subtasks incomplete, regardless of whether the task was previously open, done, or archived. Tasks deleted during rollover are reported as skipped. After rollover commits, the job moves currently visible one-off and recurring tasks from Ice Box or On Deck to In Progress when their due date is today or earlier by UTC calendar day. It also marks already In Progress tasks as handled without changing their activity timestamp. This step runs once per due date, so a later manual move out of In Progress is respected until the due date changes. It leaves Done and Archived tasks alone; the recurring rollover above retains its existing behavior. The job then attempts to purge expired demo accounts. It reports `startedCount`, `startedTaskIds`, and `startError` separately from rollover results and purge errors, and still purges if starting tasks fails.
 
 Due dates are date-only UTC values stored at UTC midnight. Dashboard buckets use UTC days; the board view compares against the viewer's local calendar day on a UTC-midnight basis, so these views can disagree near midnight outside UTC by design (`src/lib/data.ts`, `src/lib/task-filter.ts`, `src/components/board-workspace.tsx`).
+
+Tasks created in Ice Box or On Deck with a due date of today or earlier immediately enter In Progress; saving a changed due date of today or earlier does the same when the resulting status is Ice Box or On Deck. This uses the same UTC day boundary and once-per-due-date rule, including tasks created or updated through the external API and MCP tools: their responses return the stored status. Status-only saves and saves that keep the same due date preserve the requested status.
 
 ## External API v1
 

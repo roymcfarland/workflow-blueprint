@@ -111,6 +111,7 @@ model Task {
   sortOrder   Int
   dashboardSortOrder Int?
   dueDate     DateTime?
+  autoStartedDueDate DateTime?
   archivedAt  DateTime?
   completedAt DateTime?
   visibleAt   DateTime?

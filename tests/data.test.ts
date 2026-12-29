@@ -4294,8 +4294,10 @@ describe("data safety", () => {
     const { user, task } = await fixture();
     const completedAt = new Date("2026-01-01");
     await prisma.task.update({ where: { id: task.id }, data: { sortOrder: 17, completedAt } });
-    const updated = await updateTaskFieldsForUser(user.id, task.id, { status: "ON_DECK" });
-    expect(updated).toMatchObject({ sortOrder: 17, completedAt: completedAt.toISOString() });
+    expect(task.status).toBe("IN_PROGRESS");
+    const updated = await updateTaskFieldsForUser(user.id, task.id, { status: task.status });
+    expect(updated).toMatchObject({ status: task.status, sortOrder: 17,
+      dueDate: task.dueDate, completedAt: completedAt.toISOString() });
   });
 
   test("a status change appends to the destination and sets status dates", async () => {

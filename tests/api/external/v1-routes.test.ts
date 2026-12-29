@@ -595,11 +595,15 @@ describe("external v1 route contracts", () => {
       });
 
       expect(body.data.title).toBe("Created from external API");
+      expect(body.data.status).toBe("IN_PROGRESS");
+      expect(body.data).not.toHaveProperty("autoStartedDueDate");
       expect(task).toMatchObject({
         boardId: board.id,
         description: "Created externally",
+        dueDate: new Date("2026-07-04T00:00:00.000Z"),
+        autoStartedDueDate: new Date("2026-07-04T00:00:00.000Z"),
         priority: PrismaItemPriority.HIGH,
-        status: PrismaTaskStatus.ON_DECK,
+        status: PrismaTaskStatus.IN_PROGRESS,
         title: "Created from external API",
       });
     });
