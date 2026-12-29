@@ -18,7 +18,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 
 function renderForm() {
   return render(
-    <ProfileForm user={{ email: "alex@example.test", name: "Alex Test", themePreference: "day" }} />,
+    <ProfileForm user={{ email: "alex@example.test", name: "Alex Test", themePreference: "day", timeZone: "UTC" }} />,
   );
 }
 

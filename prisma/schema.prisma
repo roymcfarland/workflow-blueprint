@@ -63,6 +63,7 @@ model User {
   email               String              @unique
   passwordHash        String
   avatarLabel         String?
+  timeZone            String?
   themePreference     ThemePreference     @default(DAY)
   role                UserRole            @default(USER)
   passwordChangedAt   DateTime            @default(now())

@@ -1,3 +1,4 @@
+import { isValidTimeZone } from "@/lib/time-zone";
 import {
   ALLOWED_ATTACHMENT_MIME,
   ATTACHMENT_MAX_BYTES,
@@ -347,6 +348,10 @@ export const themePreferenceSchema = z.object({
   themePreference: z.enum(themePreferences),
 });
 
+const timeZoneValueSchema = z.string().max(64).refine(isValidTimeZone, "Enter a valid time zone.");
+
+export const timeZoneSchema = z.object({ timeZone: timeZoneValueSchema });
+
 export const profileSchema = z
   .object({
     name: z
@@ -356,6 +361,7 @@ export const profileSchema = z
       .max(80, "Name should stay under 80 characters."),
     email: z.email("Enter a valid email address.").trim().toLowerCase(),
     themePreference: z.enum(themePreferences),
+    timeZone: timeZoneValueSchema.nullable().optional(),
     currentPassword: z.string().optional(),
     newPassword: z.string().optional(),
     confirmPassword: z.string().optional(),

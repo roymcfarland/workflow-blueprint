@@ -94,6 +94,7 @@ export async function PATCH(request: Request) {
         name: updatedUser.name,
         email: updatedUser.email,
         avatarLabel: updatedUser.avatarLabel,
+        timeZone: updatedUser.timeZone,
         themePreference: updatedUser.themePreference,
         role: updatedUser.role,
       },

@@ -149,6 +149,7 @@ export async function getCurrentUser() {
       name: true,
       email: true,
       avatarLabel: true,
+      timeZone: true,
       themePreference: true,
       role: true,
       passwordChangedAt: true,
@@ -177,6 +178,7 @@ export async function getCurrentUser() {
     email: user.email,
     avatarLabel: user.avatarLabel,
     role: user.role,
+    timeZone: user.timeZone,
     themePreference: themePreferenceToUi(user.themePreference),
     passwordChangedAt: user.passwordChangedAt,
   };

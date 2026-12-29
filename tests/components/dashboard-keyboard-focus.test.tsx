@@ -64,6 +64,7 @@ function dashboardSnapshot(overrides: Partial<DashboardSnapshot> = {}): Dashboar
     ];
 
   return {
+    today: "2026-07-14",
     activeTaskCount: 3,
     activeTokens: [],
     boardBreakdown: [

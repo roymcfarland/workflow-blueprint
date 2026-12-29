@@ -49,7 +49,8 @@ function summary(): DashboardTaskSummary {
     createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" };
 }
 function dashboard(extra: Partial<DashboardSnapshot> = {}): DashboardSnapshot {
-  return { activeTaskCount: 1, activeTokens: [], boardBreakdown: [], boardHealth: [], closedLastSevenDays: 0,
+  return {
+    today: "2026-07-14", activeTaskCount: 1, activeTokens: [], boardBreakdown: [], boardHealth: [], closedLastSevenDays: 0,
     completionRate: 0, doneCount: 0, inProgressCount: 1, inProgressTasks: [summary()], overdueTasks: [], recentlyCompletedTasks: [],
     overdueCount: 0, dueTodayCount: 0, dueSoonCount: 0, weekDayCounts: [0, 0, 0, 0, 0, 0, 0],
     staleTasks: [], dueTodayTasks: [], dueSoonTasks: [], totalTaskCount: 1, upcomingTasks: [], ...extra };

@@ -24,7 +24,8 @@ function board(nextTask: SerializedTask): BoardSnapshot {
 }
 function dashboard(nextTask: SerializedTask): DashboardSnapshot {
   const summary: DashboardTaskSummary = { ...nextTask, boardName: "Board", boardSlug: "board", boardIconKey: "briefcase", boardAccentColor: null, updatedAt: "2026-12-25T00:00:00Z", createdAt: "2026-12-25T00:00:00Z" };
-  return { activeTaskCount: 1, activeTokens: [], boardBreakdown: [], boardHealth: [], closedLastSevenDays: 0, completionRate: 0, doneCount: 0, inProgressCount: 1, inProgressTasks: [summary], overdueCount: 0, dueTodayCount: 0, dueSoonCount: 0, weekDayCounts: [0, 0, 0, 0, 0, 0, 0], overdueTasks: [], recentlyCompletedTasks: [], staleTasks: [], dueTodayTasks: [], dueSoonTasks: [], totalTaskCount: 1, upcomingTasks: [] };
+  return {
+    today: "2026-07-14", activeTaskCount: 1, activeTokens: [], boardBreakdown: [], boardHealth: [], closedLastSevenDays: 0, completionRate: 0, doneCount: 0, inProgressCount: 1, inProgressTasks: [summary], overdueCount: 0, dueTodayCount: 0, dueSoonCount: 0, weekDayCounts: [0, 0, 0, 0, 0, 0, 0], overdueTasks: [], recentlyCompletedTasks: [], staleTasks: [], dueTodayTasks: [], dueSoonTasks: [], totalTaskCount: 1, upcomingTasks: [] };
 }
 function response(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });

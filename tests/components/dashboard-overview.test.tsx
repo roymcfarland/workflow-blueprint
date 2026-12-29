@@ -68,6 +68,7 @@ function dashboardSnapshot(overrides: Partial<DashboardSnapshot> = {}): Dashboar
     ];
 
   return {
+    today: "2026-07-14",
     activeTaskCount: 3,
     activeTokens: [],
     boardBreakdown: [
@@ -1128,6 +1129,14 @@ describe("DashboardOverview this week panel", () => {
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
+  });
+
+  test("week labels follow snapshot today even when the browser is a day ahead", () => {
+    vi.setSystemTime(new Date("2026-12-29T04:30:00Z"));
+    render(<DashboardOverview data={dashboardSnapshot({ today: "2026-12-28", weekDayCounts: [2, 1, 0, 0, 0, 0, 0] })} />);
+    expect(screen.getByLabelText("Today: 2 due")).toBeDefined();
+    expect(screen.getByLabelText("Tue: 1 due")).toBeDefined();
+    expect(screen.getByLabelText("Wed: 0 due")).toBeDefined();
   });
 
   test("uses the snapshot weekday counts and labels today", () => {

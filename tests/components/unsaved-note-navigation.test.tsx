@@ -38,6 +38,7 @@ const user = {
   id: "user-1",
   avatarLabel: null, email: "alex@example.test", isDemo: false,
   name: "Alex Test", role: "ADMIN" as const, themePreference: "day" as const,
+  timeZone: "UTC" as string | null,
 };
 const placeholder = "Drop links, decisions, and follow-ups here. Saved automatically.";
 const warning = "Your notes on this board have not been saved. Leave anyway?";

@@ -1470,18 +1470,16 @@ function OverdueDueSoonPanel({
 
 const dayInMs = 24 * 60 * 60 * 1000;
 
-function startOfUtcDay(date: Date) {
-  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
-}
-
 function ThisWeekPanel({
+  today: todayDate,
   dragHandle,
   weekDayCounts,
 }: {
   dragHandle?: ReactNode;
   weekDayCounts: number[];
+  today: string;
 }) {
-  const today = startOfUtcDay(new Date());
+  const today = new Date(`${todayDate}T00:00:00Z`);
   const days = Array.from({ length: 7 }, (_, index) => {
     const date = new Date(today.getTime() + index * dayInMs);
     const count = weekDayCounts[index];
@@ -1686,7 +1684,7 @@ function DashboardSections({ data, isAdmin }: { data: DashboardSnapshot; isAdmin
             if (id === "this-week") {
               return (
                 <SortableSection id="this-week" key="this-week" label="This Week">
-                  {(handle) => <ThisWeekPanel dragHandle={handle} weekDayCounts={data.weekDayCounts} />}
+                  {(handle) => <ThisWeekPanel dragHandle={handle} weekDayCounts={data.weekDayCounts} today={data.today} />}
                 </SortableSection>
               );
             }
