@@ -1451,8 +1451,8 @@ describe("DashboardOverview section reordering", () => {
         "Needs Attention",
         "Recently Completed",
         "This Week",
-        "Work In Progress",
-        "Personal In Progress",
+        "Work Tasks - In Progress",
+        "Personal Tasks - In Progress",
         "Overdue & Due Soon",
         "Snapshot",
       ]),
@@ -1474,7 +1474,7 @@ describe("DashboardOverview section reordering", () => {
     render(<DashboardOverview data={dashboardSnapshot()} />);
 
     const snapshot = sortableSection("Snapshot");
-    const inProgress = sortableSection("Personal In Progress");
+    const inProgress = sortableSection("Personal Tasks - In Progress");
     await dragFirstRowAfterSecond(snapshot.row, inProgress.row, snapshot.handle);
 
     await waitFor(() =>
@@ -1483,7 +1483,7 @@ describe("DashboardOverview section reordering", () => {
           .getAllByRole("button", { name: /^Reorder .+ section$/ })
           .slice(0, 3)
           .map((button) => button.getAttribute("aria-label")),
-      ).toEqual(["Reorder Overdue & Due Soon section", "Reorder Personal In Progress section", "Reorder Snapshot section"]),
+      ).toEqual(["Reorder Overdue & Due Soon section", "Reorder Personal Tasks - In Progress section", "Reorder Snapshot section"]),
     );
 
     const { DASHBOARD_SECTION_ORDER_DEFAULT, readDashboardSectionOrder } = await import(
@@ -1559,10 +1559,10 @@ describe("Personal and Work in-progress cards", () => {
 
   test("renders both headings and assigns Personal, Work and untagged tasks only to their own cards", () => {
     render(<DashboardOverview data={dashboardSnapshot({ inProgressTasks: groupedTasks() })} />);
-    const personal = within(sortableSection("Personal In Progress").row);
-    const work = within(sortableSection("Work In Progress").row);
-    expect(personal.getByRole("heading", { name: "Personal In Progress" })).toBeDefined();
-    expect(work.getByRole("heading", { name: "Work In Progress" })).toBeDefined();
+    const personal = within(sortableSection("Personal Tasks - In Progress").row);
+    const work = within(sortableSection("Work Tasks - In Progress").row);
+    expect(personal.getByRole("heading", { name: "Personal Tasks - In Progress" })).toBeDefined();
+    expect(work.getByRole("heading", { name: "Work Tasks - In Progress" })).toBeDefined();
     for (const title of ["Personal first", "Personal second"]) {
       expect(personal.getByText(title)).toBeDefined();
       expect(work.queryByText(title)).toBeNull();
@@ -1580,8 +1580,8 @@ describe("Personal and Work in-progress cards", () => {
 
   test.each(["PERSONAL", "WORK"] as const)("shows the other group's empty state with a %s task", (boardGroup) => {
     render(<DashboardOverview data={dashboardSnapshot({ inProgressTasks: [taskSummary({ boardGroup })] })} />);
-    const label = boardGroup === "WORK" ? "Work In Progress" : "Personal In Progress";
-    const otherLabel = boardGroup === "WORK" ? "Personal In Progress" : "Work In Progress";
+    const label = boardGroup === "WORK" ? "Work Tasks - In Progress" : "Personal Tasks - In Progress";
+    const otherLabel = boardGroup === "WORK" ? "Personal Tasks - In Progress" : "Work Tasks - In Progress";
     expect(within(sortableSection(label).row).getByText("Draft launch checklist")).toBeDefined();
     expect(within(sortableSection(label).row).queryByText("Nothing in progress right now.")).toBeNull();
     expect(within(sortableSection(otherLabel).row).getByText("Nothing in progress right now.")).toBeDefined();
@@ -1597,11 +1597,11 @@ describe("Personal and Work in-progress cards", () => {
     expect(fetchMock.mock.calls[0][0]).toBe("/api/dashboard/in-progress/reorder");
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ taskIds: [`${group.toLowerCase()}-second`, `${group.toLowerCase()}-first`] });
     const other = group === "Personal" ? "Work" : "Personal";
-    expect(within(sortableSection(`${other} In Progress`).row).getAllByRole("button", { name: /^Reorder / }).map((button) => button.getAttribute("aria-label"))).toEqual([
-      `Reorder ${other} In Progress section`, `Reorder ${other} first`, `Reorder ${other} second`,
+    expect(within(sortableSection(`${other} Tasks - In Progress`).row).getAllByRole("button", { name: /^Reorder / }).map((button) => button.getAttribute("aria-label"))).toEqual([
+      `Reorder ${other} Tasks - In Progress section`, `Reorder ${other} first`, `Reorder ${other} second`,
     ]);
-    expect(within(sortableSection(`${group} In Progress`).row).getAllByRole("button", { name: /^Reorder / }).map((button) => button.getAttribute("aria-label"))).toEqual([
-      `Reorder ${group} In Progress section`, `Reorder ${group} second`, `Reorder ${group} first`,
+    expect(within(sortableSection(`${group} Tasks - In Progress`).row).getAllByRole("button", { name: /^Reorder / }).map((button) => button.getAttribute("aria-label"))).toEqual([
+      `Reorder ${group} Tasks - In Progress section`, `Reorder ${group} second`, `Reorder ${group} first`,
     ]);
   });
 
@@ -1612,9 +1612,9 @@ describe("Personal and Work in-progress cards", () => {
     await screen.findByRole("button", { name: "Undo" });
     expect(screen.queryByText(`${group} first`)).toBeNull();
     const other = group === "Personal" ? "Work" : "Personal";
-    expect(within(sortableSection(`${other} In Progress`).row).getByText(`${other} first`)).toBeDefined();
+    expect(within(sortableSection(`${other} Tasks - In Progress`).row).getByText(`${other} first`)).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    await waitFor(() => expect(within(sortableSection(`${group} In Progress`).row).getByText(`${group} first`)).toBeDefined());
+    await waitFor(() => expect(within(sortableSection(`${group} Tasks - In Progress`).row).getByText(`${group} first`)).toBeDefined());
     expect(fetchMock.mock.calls[0][0]).toBe(`/api/tasks/${group.toLowerCase()}-first/done`);
     expect(fetchMock.mock.calls[1][0]).toBe(`/api/tasks/${group.toLowerCase()}-first`);
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ status: "IN_PROGRESS" });
@@ -1627,10 +1627,10 @@ describe("Personal and Work in-progress cards", () => {
     const first = sortableTaskRow(`${group} first`);
     const second = sortableTaskRow(`${group} second`);
     await dragFirstRowAfterSecond(first.row, second.row, first.handle);
-    const own = within(sortableSection(`${group} In Progress`).row);
+    const own = within(sortableSection(`${group} Tasks - In Progress`).row);
     expect(await own.findByText("Unable to save the new order.")).toBeDefined();
     const other = group === "Personal" ? "Work" : "Personal";
-    expect(within(sortableSection(`${other} In Progress`).row).queryByText("Unable to save the new order.")).toBeNull();
+    expect(within(sortableSection(`${other} Tasks - In Progress`).row).queryByText("Unable to save the new order.")).toBeNull();
     expect(inProgressTaskOrder()).toEqual(["Personal first", "Personal second", "Work first", "Work second"]);
   });
 });

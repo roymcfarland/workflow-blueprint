@@ -133,7 +133,7 @@ test.each(lists)("%s links directly to its task", (list) => {
 test.each(lists.slice(0, 5))("%s mark done and undo restore row and header count", async (list) => {
   const data = dashboardSnapshot({ inProgressTasks: [], [list]: [taskSummary({ title: "Undo task", status: "ON_DECK" })], overdueCount: 13, dueTodayCount: 14, dueSoonCount: 15 });
   render(<ToastProvider><DashboardOverview data={data} /></ToastProvider>);
-  const label = list === "inProgressTasks" ? "Personal In Progress" : list === "overdueTasks" ? "Overdue" : list === "dueTodayTasks" ? "Due Today" : list === "dueSoonTasks" ? "Due Soon" : "Needs Attention";
+  const label = list === "inProgressTasks" ? "Personal Tasks - In Progress" : list === "overdueTasks" ? "Overdue" : list === "dueTodayTasks" ? "Due Today" : list === "dueSoonTasks" ? "Due Soon" : "Needs Attention";
   const heading = screen.getByRole("heading", { name: label });
   const header = heading.parentElement!.parentElement!;
   const before = header.textContent;

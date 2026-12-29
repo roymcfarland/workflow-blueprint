@@ -1744,11 +1744,11 @@ function DashboardSections({ data, isAdmin }: { data: DashboardSnapshot; isAdmin
 
             if (id === "in-progress-personal") {
               return (
-                <SortableSection id="in-progress-personal" key="in-progress-personal" label="Personal In Progress">
+                <SortableSection id="in-progress-personal" key="in-progress-personal" label="Personal Tasks - In Progress">
                   {(handle) => (
                     <InProgressPanel
                       dragHandle={handle}
-                      title="Personal In Progress"
+                      title="Personal Tasks - In Progress"
                       dndId="dashboard-in-progress-personal"
                       tasks={personalTasks}
                     />
@@ -1760,11 +1760,11 @@ function DashboardSections({ data, isAdmin }: { data: DashboardSnapshot; isAdmin
             /* v8 ignore if */
             if (id === "in-progress-work") {
               return (
-                <SortableSection id="in-progress-work" key="in-progress-work" label="Work In Progress">
+                <SortableSection id="in-progress-work" key="in-progress-work" label="Work Tasks - In Progress">
                   {(handle) => (
                     <InProgressPanel
                       dragHandle={handle}
-                      title="Work In Progress"
+                      title="Work Tasks - In Progress"
                       dndId="dashboard-in-progress-work"
                       tasks={workTasks}
                     />
