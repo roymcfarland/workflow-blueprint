@@ -4,7 +4,7 @@
 
 Workflow Blueprint is an invite-gated Next.js App Router task-planning workspace — board-based tasks, subtasks, recurring work, notes, profile settings, Resend-backed transactional email, and a per-visitor demo sandbox — with a first-class **agent-access layer**: per-user scoped API tokens, a full read/write external REST API (`/api/external/v1/*`), and an in-repo **MCP server** (`/api/external/v1/mcp`) so a user's AI agents can run their own boards, tasks, and subtasks headlessly.
 
-Each board has a Dashboard group (Personal or Work, default Personal), set in the New Board and Edit Board dialogs; the dashboard shows one In Progress card per group. The setting is not part of the external API or MCP tools, and boards created there are Personal.
+Each board has a Dashboard group (Personal or Work, default Personal), set in the New Board and Edit Board dialogs; the dashboard shows one In Progress card per group, titled Personal Tasks - In Progress and Work Tasks - In Progress. The setting cannot be set through the external API or MCP tools, and boards created there are Personal. The REST API does not return it; the MCP `get_board` tool returns it as `dashboardGroup`, and `get_dashboard` returns it on each task as `boardGroup`.
 
 Boards support search across task titles, descriptions, subtasks and labels in both Board and List views, with priority, due-date and label filters. Press `/` on the board to focus search; Clear filters restores all tasks and reordering. Filters reset when you change boards.
 
