@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { AnchorHTMLAttributes, ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -273,4 +273,119 @@ test("refresh after adding and removing in In Progress updates Focus", async () 
   await waitFor(() => expect(navigationMock.refresh).toHaveBeenCalledTimes(2));
   rendered.rerender(view(dashboardSnapshot({ inProgressTasks: [{ ...focused, focused: false }] })));
   expect(within(focusCard()).queryByRole("link", { name: focused.title })).toBeNull();
+});
+
+function rect(overrides: Partial<DOMRect>): DOMRect {
+  return {
+    bottom: 50,
+    height: 50,
+    left: 0,
+    right: 200,
+    top: 0,
+    width: 200,
+    x: 0,
+    y: 0,
+    toJSON() {
+      return this;
+    },
+    ...overrides,
+  } as DOMRect;
+}
+
+
+async function dragFirstRowAfterSecond(
+  firstRow: HTMLElement,
+  secondRow: HTMLElement,
+  handle: HTMLElement,
+) {
+  firstRow.getBoundingClientRect = vi.fn(() =>
+    rect({ left: 0, right: 200, top: 0, bottom: 50 }),
+  );
+  secondRow.getBoundingClientRect = vi.fn(() =>
+    rect({ left: 0, right: 200, top: 60, bottom: 110 }),
+  );
+  handle.getBoundingClientRect = vi.fn(() =>
+    rect({ left: 10, right: 30, top: 10, bottom: 30 }),
+  );
+
+  fireEvent.mouseDown(handle, { button: 0, clientX: 20, clientY: 20 });
+  fireEvent.mouseMove(document, { clientX: 20, clientY: 35 });
+  fireEvent.mouseMove(document, { clientX: 20, clientY: 55 });
+  fireEvent.mouseMove(document, { clientX: 20, clientY: 75 });
+  fireEvent.mouseMove(document, { clientX: 20, clientY: 85 });
+  fireEvent.mouseMove(document, { clientX: 20, clientY: 85 });
+  fireEvent.mouseUp(document, { button: 0, clientX: 20, clientY: 85 });
+
+  await new Promise((resolve) => setTimeout(resolve, 50));
+}
+
+async function dragRowOntoItself(row: HTMLElement, handle: HTMLElement) {
+  row.getBoundingClientRect = vi.fn(() => rect({ left: 0, right: 200, top: 0, bottom: 50 }));
+  handle.getBoundingClientRect = vi.fn(() =>
+    rect({ left: 10, right: 30, top: 10, bottom: 30 }),
+  );
+
+  fireEvent.mouseDown(handle, { button: 0, clientX: 20, clientY: 20 });
+  fireEvent.mouseMove(document, { clientX: 20, clientY: 35 });
+  fireEvent.mouseMove(document, { clientX: 20, clientY: 35 });
+  expect(row.className).toContain("opacity-60");
+  fireEvent.mouseUp(document, { button: 0, clientX: 20, clientY: 35 });
+
+  await new Promise((resolve) => setTimeout(resolve, 50));
+}
+
+
+function focusOrder() { return within(focusCard()).getAllByRole("link").map(link => link.textContent); }
+function focusRow(task: DashboardTaskSummary) {
+  const handle = within(focusCard()).getByRole("button", { name: `Reorder ${task.title}` });
+  return { handle, row: handle.closest("div.rounded-lg.border") as HTMLElement };
+}
+test("Focus grips have labels and the same dimensions as In Progress grips", () => {
+  render(view(dashboardSnapshot({ focusTasks: [focused, second] })));
+  for (const task of [focused, second]) {
+    const { handle } = focusRow(task);
+    expect(handle.className).toContain("h-6 w-6");
+    expect(handle.querySelector("svg")?.getAttribute("class")).toContain("h-4 w-4");
+    expect(handle.nextElementSibling?.tagName.toLowerCase()).toBe("svg");
+  }
+});
+test("Focus drag saves the optimistic order, disables handles while pending and leaves section order alone", async () => {
+  let resolve!: (response: Response) => void;
+  fetchMock.mockReturnValueOnce(new Promise<Response>(r => { resolve = r; }));
+  render(view(dashboardSnapshot({ focusTasks: [focused, second] })));
+  const sections = [...document.querySelectorAll("[data-dashboard-section]")].map(el => el.getAttribute("data-dashboard-section"));
+  const firstRow = focusRow(focused);
+  const secondRow = focusRow(second);
+  await dragFirstRowAfterSecond(firstRow.row, secondRow.row, firstRow.handle);
+  expect(focusOrder()).toEqual([second.title, focused.title]);
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/dashboard/focus/reorder", expect.objectContaining({
+    method: "POST", body: JSON.stringify({ taskIds: [second.id, focused.id] }),
+    headers: { "Content-Type": "application/json" },
+  }));
+  for (const task of [focused, second]) expect((focusRow(task).handle as HTMLButtonElement).disabled).toBe(true);
+  expect([...document.querySelectorAll("[data-dashboard-section]")].map(el => el.getAttribute("data-dashboard-section"))).toEqual(sections);
+  await act(async () => resolve(apiResponse({ ok: true })));
+  await waitFor(() => expect((focusRow(focused).handle as HTMLButtonElement).disabled).toBe(false));
+  expect(focusOrder()).toEqual([second.title, focused.title]);
+});
+test.each(["response", "network"])("failed Focus reorder restores the order and error line (%s)", async failure => {
+  let settle!: () => void;
+  fetchMock.mockReturnValueOnce(new Promise<Response>((resolve, reject) => {
+    settle = () => failure === "response" ? resolve(apiResponse({}, 500)) : reject(new TypeError("Failed to fetch"));
+  }));
+  render(view(dashboardSnapshot({ focusTasks: [focused, second] })));
+  const firstRow = focusRow(focused);
+  await dragFirstRowAfterSecond(firstRow.row, focusRow(second).row, firstRow.handle);
+  expect(focusOrder()).toEqual([second.title, focused.title]);
+  await act(async () => settle());
+  expect(await within(focusCard()).findByRole("alert")).toHaveProperty("textContent", "Unable to save the new order.");
+  expect(focusOrder()).toEqual([focused.title, second.title]);
+  expect((focusRow(focused).handle as HTMLButtonElement).disabled).toBe(false);
+});
+test("dropping a Focus task onto itself does not save", async () => {
+  render(view(dashboardSnapshot({ focusTasks: [focused, second] })));
+  const firstRow = focusRow(focused);
+  await dragRowOntoItself(firstRow.row, firstRow.handle);
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(focusOrder()).toEqual([focused.title, second.title]);
 });

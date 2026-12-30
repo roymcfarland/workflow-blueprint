@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { TaskStatus } from "@/lib/domain";
 import {
   createTaskForBoard, getDashboardSnapshot, markTaskDoneForUser, reorderTasksForUser,
-  rolloverDueRecurringTasks, setTaskFocusForUser, updateTaskFieldsForUser,
+  reorderFocusForUser, rolloverDueRecurringTasks, setTaskFocusForUser, updateTaskFieldsForUser,
 } from "@/lib/data";
 import { prisma } from "@/lib/db";
 import { createTestBoard, createTestUser, resetDatabase } from "./helpers/database";
@@ -31,12 +31,13 @@ describe("task focus toggle", () => {
   test("focus, re-focus and unfocus preserve updatedAt and the first focus time", async () => {
     const { user, task } = await setup();
     await setTaskFocusForUser(user.id, task.id, true);
-    expect(await stored(task.id)).toMatchObject({ focusedAt: now, updatedAt });
+    expect(await stored(task.id)).toMatchObject({ focusedAt: now, focusSortOrder: null, updatedAt });
+    await reorderFocusForUser(user.id, [task.id]);
     vi.setSystemTime(new Date(now.getTime() + 60_000));
     await setTaskFocusForUser(user.id, task.id, true);
-    expect(await stored(task.id)).toMatchObject({ focusedAt: now, updatedAt });
+    expect(await stored(task.id)).toMatchObject({ focusedAt: now, focusSortOrder: 0, updatedAt });
     await setTaskFocusForUser(user.id, task.id, false);
-    expect(await stored(task.id)).toMatchObject({ focusedAt: null, updatedAt });
+    expect(await stored(task.id)).toMatchObject({ focusedAt: null, focusSortOrder: null, updatedAt });
   });
   test.each(["ICE_BOX", "ON_DECK", "DONE", "ARCHIVED"] as const)("refuses focusing %s but permits unfocusing", async status => {
     const { user, task } = await setup();
@@ -44,14 +45,14 @@ describe("task focus toggle", () => {
     await expect(setTaskFocusForUser(user.id, task.id, true)).rejects.toThrow("Only visible In Progress");
     expect(await stored(task.id)).toMatchObject({ status, focusedAt, updatedAt });
     await setTaskFocusForUser(user.id, task.id, false);
-    expect(await stored(task.id)).toMatchObject({ focusedAt: null, updatedAt });
+    expect(await stored(task.id)).toMatchObject({ focusedAt: null, focusSortOrder: null, updatedAt });
   });
   test("refuses hidden tasks, permits visibleAt equal to now or earlier, and can unfocus hidden tasks", async () => {
     const { user, task } = await setup();
     await prisma.task.update({ where: { id: task.id }, data: { visibleAt: new Date(now.getTime() + 1), focusedAt } });
     await expect(setTaskFocusForUser(user.id, task.id, true)).rejects.toThrow("Only visible In Progress");
     await setTaskFocusForUser(user.id, task.id, false);
-    expect((await stored(task.id)).focusedAt).toBeNull();
+    expect(await stored(task.id)).toMatchObject({ focusedAt: null, focusSortOrder: null });
     for (const visibleAt of [now, new Date(now.getTime() - 1)]) {
       await prisma.task.update({ where: { id: task.id }, data: { visibleAt } });
       await setTaskFocusForUser(user.id, task.id, true);
@@ -65,7 +66,7 @@ describe("task focus toggle", () => {
       await expect(setTaskFocusForUser(user.id, "missing", focused)).rejects.toThrow("Task not found.");
       await expect(setTaskFocusForUser(other.id, task.id, focused)).rejects.toThrow("Task not found.");
     }
-    expect((await stored(task.id)).focusedAt).toBeNull();
+    expect(await stored(task.id)).toMatchObject({ focusedAt: null, focusSortOrder: null });
   });
 });
 
@@ -77,27 +78,28 @@ for (const path of ["fields", "reorder"] as const) {
     }
     test.each(["ICE_BOX", "ON_DECK", "ARCHIVED"] as const)("moving to %s clears focus", async status => {
       const { user, task } = await setup();
-      await prisma.task.update({ where: { id: task.id }, data: { focusedAt } });
+      await prisma.task.update({ where: { id: task.id }, data: { focusedAt, focusSortOrder: 7 } });
       await move(user.id, task.id, status);
-      expect((await stored(task.id)).focusedAt).toBeNull();
+      expect(await stored(task.id)).toMatchObject({ focusedAt: null, focusSortOrder: null });
     });
     test("marking done keeps focus", async () => {
       const { user, task } = await setup();
-      await prisma.task.update({ where: { id: task.id }, data: { focusedAt } });
+      await prisma.task.update({ where: { id: task.id }, data: { focusedAt, focusSortOrder: 7 } });
       await move(user.id, task.id, "DONE");
-      expect(await stored(task.id)).toMatchObject({ status: "DONE", focusedAt, completedAt: now });
+      expect(await stored(task.id)).toMatchObject({ status: "DONE", focusedAt, focusSortOrder: 7, completedAt: now });
     });
     test.each([0, 86_399_999, 86_400_000, 86_400_001, null])("reopening with completion age %s respects the 24-hour boundary", async age => {
       const { user, task } = await setup();
       const completedAt = age === null ? null : new Date(now.getTime() - age);
-      await prisma.task.update({ where: { id: task.id }, data: { status: "DONE", completedAt, focusedAt } });
+      await prisma.task.update({ where: { id: task.id }, data: { status: "DONE", completedAt, focusedAt, focusSortOrder: 7 } });
       await move(user.id, task.id, "IN_PROGRESS");
       expect(await stored(task.id)).toMatchObject({ status: "IN_PROGRESS", completedAt: null,
-        focusedAt: age !== null && age < 86_400_000 ? focusedAt : null });
+        focusedAt: age !== null && age < 86_400_000 ? focusedAt : null,
+        focusSortOrder: age !== null && age < 86_400_000 ? 7 : null });
     });
     test("unchanged status does not touch focus", async () => {
       const { user, task } = await setup();
-      await prisma.task.update({ where: { id: task.id }, data: { focusedAt } });
+      await prisma.task.update({ where: { id: task.id }, data: { focusedAt, focusSortOrder: 7 } });
       await move(user.id, task.id, "IN_PROGRESS");
       expect((await stored(task.id)).focusedAt).toEqual(focusedAt);
       // A same-status write must not 'repair' the focus marker, even in an old record.
@@ -109,7 +111,7 @@ for (const path of ["fields", "reorder"] as const) {
       const { user, task } = await setup();
       await prisma.task.update({ where: { id: task.id }, data: { status: "ON_DECK" } });
       await move(user.id, task.id, "IN_PROGRESS");
-      expect((await stored(task.id)).focusedAt).toBeNull();
+      expect(await stored(task.id)).toMatchObject({ focusedAt: null, focusSortOrder: null });
     });
   });
 }
@@ -128,16 +130,17 @@ test("done action preserves focus including repeat done, and a title-only edit l
 
 test("rollover starts a new occurrence unfocused", async () => {
   const { task } = await setup();
-  await prisma.task.update({ where: { id: task.id }, data: { focusedAt, recurrence: "DAILY", dueDate: new Date("2026-12-27"), status: "DONE", completedAt: now } });
+  await prisma.task.update({ where: { id: task.id }, data: { focusedAt, focusSortOrder: 7, recurrence: "DAILY", dueDate: new Date("2026-12-27"), status: "DONE", completedAt: now } });
   expect((await rolloverDueRecurringTasks()).rolledOverTaskIds).toContain(task.id);
-  expect(await stored(task.id)).toMatchObject({ status: "IN_PROGRESS", focusedAt: null });
+  expect(await stored(task.id)).toMatchObject({ status: "IN_PROGRESS", focusedAt: null, focusSortOrder: null });
 });
 
 test.each(["ICE_BOX", "ON_DECK", "IN_PROGRESS", "DONE", "ARCHIVED"] as const)("new %s tasks start unfocused without exposing focusedAt in SerializedTask", async status => {
   const { user, board } = await setup();
   const task = await createTaskForBoard(user.id, board.slug, { title: "New", status, description: null, dueDate: null, priority: "NONE", recurrence: "NONE", subtasks: [] });
-  expect((await stored(task.id)).focusedAt).toBeNull();
+  expect(await stored(task.id)).toMatchObject({ focusedAt: null, focusSortOrder: null });
   expect(task).not.toHaveProperty("focusedAt");
+  expect(task).not.toHaveProperty("focusSortOrder");
 });
 
 test("focus snapshot orders open and completed tasks, respects visibility and the Denver calendar day", async () => {
@@ -172,4 +175,64 @@ test("focus snapshot orders open and completed tasks, respects visibility and th
   const nextDay = await getDashboardSnapshot(user.id);
   expect(nextDay.focusDoneTodayTasks).toEqual([]);
   expect(nextDay.focusTasks.map(t => t.id)).toEqual(["focus-new"]);
+});
+
+async function orderedSetup() {
+  const { user, board } = await setup();
+  const tasks = [];
+  for (let index = 0; index < 5; index++) {
+    tasks.push(await prisma.task.create({ data: {
+      id: randomUUID(), boardId: board.id, title: `Ordered ${index}`, status: "IN_PROGRESS", sortOrder: index + 10,
+      dashboardSortOrder: 5 - index, focusSortOrder: [null, 2, 0, 2, null][index],
+      focusedAt: new Date(focusedAt.getTime() + index * 1000),
+      createdAt: new Date(Date.UTC(2030, 0, 1) + index * 1000), updatedAt,
+    } }));
+  }
+  return { user, tasks };
+}
+
+test("Focus saved order sorts nulls last and ties by focusedAt without changing In Progress", async () => {
+  const { user, tasks } = await orderedSetup();
+  const before = await getDashboardSnapshot(user.id);
+  expect(before.focusTasks.map(t => t.id)).toEqual([2, 1, 3, 0, 4].map(i => tasks[i].id));
+  expect(before.focusTasks[0]).not.toHaveProperty("focusSortOrder");
+  await reorderFocusForUser(user.id, [tasks[4].id, tasks[0].id, tasks[3].id, tasks[1].id, tasks[2].id]);
+  const after = await getDashboardSnapshot(user.id);
+  expect(after.focusTasks.map(t => t.id)).toEqual([4, 0, 3, 1, 2].map(i => tasks[i].id));
+  expect(after.inProgressTasks).toEqual(before.inProgressTasks);
+  expect(after.focusDoneTodayTasks).toEqual(before.focusDoneTodayTasks);
+  for (const [index, id] of [4, 0, 3, 1, 2].map(i => tasks[i].id).entries()) {
+    const original = tasks.find(t => t.id === id)!;
+    expect(await stored(id)).toEqual({ ...original, focusSortOrder: index });
+  }
+  await setTaskFocusForUser(user.id, tasks[4].id, false);
+  await setTaskFocusForUser(user.id, tasks[4].id, true);
+  expect((await getDashboardSnapshot(user.id)).focusTasks.at(-1)?.id).toBe(tasks[4].id);
+});
+
+test.each(["foreign", "unfocused", "ON_DECK", "ICE_BOX", "DONE", "ARCHIVED", "unknown"] as const)("Focus reorder rejects %s atomically", async invalid => {
+  const { user, tasks } = await orderedSetup();
+  const bad = tasks[4];
+  if (invalid === "foreign") {
+    const other = await createTestUser({ email: "other@example.test" });
+    const board = await createTestBoard(other.id);
+    await prisma.task.update({ where: { id: bad.id }, data: { boardId: board.id } });
+  } else if (invalid === "unfocused") {
+    await prisma.task.update({ where: { id: bad.id }, data: { focusedAt: null, focusSortOrder: null } });
+  } else if (invalid !== "unknown") {
+    await prisma.task.update({ where: { id: bad.id }, data: { status: invalid } });
+  }
+  const before = await prisma.task.findMany({ orderBy: { id: "asc" } });
+  await expect(reorderFocusForUser(user.id, [tasks[0].id, invalid === "unknown" ? "missing" : bad.id]))
+    .rejects.toThrow("One or more focused tasks could not be found.");
+  expect(await prisma.task.findMany({ orderBy: { id: "asc" } })).toEqual(before);
+});
+
+test("Done and Undo retain the saved Focus position", async () => {
+  const { user, tasks } = await orderedSetup();
+  const task = tasks[1];
+  await markTaskDoneForUser(user.id, task.id);
+  expect(await stored(task.id)).toMatchObject({ focusSortOrder: task.focusSortOrder, focusedAt: task.focusedAt });
+  await updateTaskFieldsForUser(user.id, task.id, { status: "IN_PROGRESS" });
+  expect((await getDashboardSnapshot(user.id)).focusTasks.map(t => t.id)).toEqual([2, 1, 3, 0, 4].map(i => tasks[i].id));
 });
