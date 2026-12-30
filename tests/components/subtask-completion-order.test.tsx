@@ -231,7 +231,9 @@ for (const phase of ["panel", "row"] as const) {
     result.rerender(view("dashboard"));
     expect(queued.length).toBeGreaterThan(0);
     if (phase === "row") {
-      act(() => queued.shift()!());
+      // Both group panels queue refreshes; flush them before testing row cleanup.
+      const panelRefreshCount = queued.length;
+      act(() => { for (let i = 0; i < panelRefreshCount; i++) queued.shift()!(); });
       expect(queued.length).toBeGreaterThan(0);
     }
     result.unmount();

@@ -368,6 +368,7 @@ Builder agents must respect the sequencing of any PRs listed under "Active phase
 | **#344** | Dashboard Focus card | `#344` | Adds a persistent hand-picked Focus list from In Progress rows, ordered by selection time, with a profile-time-zone done-today progress bar and Undo. Focus toggles preserve activity timestamps; status transitions and recurring rollover clear selection where appropriate. MCP dashboard reads include focus lists and flags; external writes and board views stay unchanged. |
 | **#345** | Fix flaky Focus snapshot test | `#345` | The Focus snapshot test created tasks that could share a `createdAt` millisecond, so the In Progress order it compared before and after an unfocus was not stable and failed once on `main`. The fixture now sets distinct `createdAt` values. Test-only; no behavior change. |
 | **#346** | Hide finished tasks on the Focus card | `#346` | A task marked done from Focus now leaves the card at once instead of staying struck through; it is in Done on its board as before. The "N of M done today" line and bar still count it until the day ends. Snapshot fields and focus rules are unchanged. |
+| **#347** | Independent dashboard columns | `#347` | Two equal-width independent card stacks, with mouse, touch and keyboard moves within and across columns, browser-only persistence and an upgrade from saved section order. Card contents and APIs are unchanged. |
 
 ### Active phase
 

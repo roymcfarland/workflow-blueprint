@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { AnchorHTMLAttributes, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -198,8 +198,7 @@ function sortableSubtaskRow(title: string) {
 
 function sortableSection(label: string) {
   const handle = screen.getByRole("button", { name: `Reorder ${label} section` });
-  const sectionGrid = handle.closest("div.grid.gap-6");
-  const row = Array.from(sectionGrid?.children ?? []).find((section) => section.contains(handle));
+  const row = handle.closest("[data-dashboard-section]");
   if (!row) {
     throw new Error(`Could not find sortable dashboard section for ${label}.`);
   }
@@ -1447,25 +1446,25 @@ describe("DashboardOverview section reordering", () => {
   });
 
   test("hydrates the complete section order stored in localStorage", async () => {
-    const { DASHBOARD_SECTION_ORDER_DEFAULT, writeDashboardSectionOrder } = await import(
+    const { DASHBOARD_SECTION_ORDER_DEFAULT } = await import(
       "@/lib/board-preferences"
     );
     const storedOrder = [...DASHBOARD_SECTION_ORDER_DEFAULT].reverse();
-    writeDashboardSectionOrder(storedOrder);
+    localStorage.setItem("wb.dashboard.section-order", JSON.stringify(storedOrder));
 
     render(<DashboardOverview data={dashboardSnapshot()} isAdmin />);
 
     await waitFor(() =>
       expect(sectionOrder()).toEqual([
         "Active Tokens",
-        "Board Health",
         "Needs Attention",
-        "Recently Completed",
         "This Week",
-        "Work Tasks - In Progress",
         "Personal Tasks - In Progress",
-        "Overdue & Due Soon",
         "Snapshot",
+        "Board Health",
+        "Recently Completed",
+        "Work Tasks - In Progress",
+        "Overdue & Due Soon",
         "Focus",
       ]),
     );
@@ -1477,42 +1476,141 @@ describe("DashboardOverview section reordering", () => {
     const section = sortableSection("Snapshot");
     await dragRowOntoItself(section.row, section.handle);
 
-    const { readDashboardSectionOrder } = await import("@/lib/board-preferences");
-    expect(readDashboardSectionOrder()).toBeNull();
-    expect(sectionOrder().slice(0, 3)).toEqual(["Focus", "Snapshot", "Overdue & Due Soon"]);
+    expect(localStorage.getItem("wb.dashboard.section-columns")).toBeNull();
+    expect(sectionOrder().slice(0, 3)).toEqual(["Focus", "Overdue & Due Soon", "Work Tasks - In Progress"]);
   });
 
-  test("reorders sections and persists the complete order", async () => {
-    render(<DashboardOverview data={dashboardSnapshot()} />);
-
+  test("reorders within a column and persists the complete layout across remounts", async () => {
+    const view = render(<DashboardOverview data={dashboardSnapshot()} />);
     const snapshot = sortableSection("Snapshot");
     const inProgress = sortableSection("Personal Tasks - In Progress");
     await dragFirstRowAfterSecond(snapshot.row, inProgress.row, snapshot.handle);
+    const { DASHBOARD_SECTION_COLUMNS_DEFAULT, readDashboardSectionColumns } = await import("@/lib/board-preferences");
+    const expected = { ...DASHBOARD_SECTION_COLUMNS_DEFAULT,
+      right: ["in-progress-personal", "snapshot", "this-week", "needs-attention", "active-tokens"] };
+    await waitFor(() => expect(readDashboardSectionColumns()).toEqual(expected));
+    expect(localStorage.getItem("wb.dashboard.section-order")).toBeNull();
+    view.unmount();
+    render(<DashboardOverview data={dashboardSnapshot()} />);
+    await waitFor(() => expect(within(document.querySelector('[data-dashboard-column="right"]') as HTMLElement)
+      .getAllByRole("button", { name: /^Reorder .+ section$/ }).slice(0, 2).map((b) => b.getAttribute("aria-label")))
+      .toEqual(["Reorder Personal Tasks - In Progress section", "Reorder Snapshot section"]));
+  });
 
-    await waitFor(() =>
-      expect(
-        screen
-          .getAllByRole("button", { name: /^Reorder .+ section$/ })
-          .slice(0, 4)
-          .map((button) => button.getAttribute("aria-label")),
-      ).toEqual(["Reorder Focus section", "Reorder Overdue & Due Soon section", "Reorder Personal Tasks - In Progress section", "Reorder Snapshot section"]),
-    );
-
-    const { DASHBOARD_SECTION_ORDER_DEFAULT, readDashboardSectionOrder } = await import(
-      "@/lib/board-preferences"
-    );
-    const storedOrder = readDashboardSectionOrder();
-
-    expect(storedOrder).toHaveLength(10);
-    expect(new Set(storedOrder).size).toBe(10);
-    expect(storedOrder).toEqual([
-      DASHBOARD_SECTION_ORDER_DEFAULT[0],
-      DASHBOARD_SECTION_ORDER_DEFAULT[2],
-      DASHBOARD_SECTION_ORDER_DEFAULT[3],
-      DASHBOARD_SECTION_ORDER_DEFAULT[1],
-      ...DASHBOARD_SECTION_ORDER_DEFAULT.slice(4),
+  function measureColumns() {
+    for (const [i, column] of [...document.querySelectorAll<HTMLElement>("[data-dashboard-column]")].entries()) {
+      column.getBoundingClientRect = vi.fn(() => rect({ left: i * 300, right: i * 300 + 200, width: 200, top: 0, bottom: 650, height: 650 }));
+      for (const [j, row] of [...column.querySelectorAll<HTMLElement>("[data-dashboard-section]")].entries()) {
+        row.getBoundingClientRect = vi.fn(() => rect({ left: i * 300, right: i * 300 + 200, width: 200, top: j * 110, bottom: j * 110 + 86, height: 86 }));
+      }
+    }
+  }
+  async function moveSection(label: string, x: number, y: number) {
+    await act(async () => {});
+    measureColumns();
+    const { row, handle } = sortableSection(label);
+    const box = row.getBoundingClientRect();
+    fireEvent.mouseDown(handle, { button: 0, clientX: box.left + 20, clientY: box.top + 20 });
+    fireEvent.mouseMove(document, { clientX: box.left + 28, clientY: box.top + 20 });
+    fireEvent.mouseMove(document, { clientX: x, clientY: y });
+    fireEvent.mouseMove(document, { clientX: x, clientY: y });
+    fireEvent.mouseUp(document, { button: 0, clientX: x, clientY: y });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  test("renders two independent vertical stacks with left then right mobile order", () => {
+    render(<DashboardOverview data={dashboardSnapshot()} isAdmin />);
+    const columns = [...document.querySelectorAll<HTMLElement>("[data-dashboard-column]")];
+    expect(columns.map((column) => column.dataset.dashboardColumn)).toEqual(["left", "right"]);
+    expect(columns[0].parentElement?.className).toContain("lg:grid-cols-2");
+    for (const column of columns) expect(column.className).toContain("flex-col gap-6");
+    expect(columns.map((column) => [...column.children].filter((child) => child.hasAttribute("data-dashboard-section")).map((child) => child.getAttribute("data-dashboard-section")))).toEqual([
+      ["focus", "overdue-due-soon", "in-progress-work", "recently-completed", "board-health"],
+      ["snapshot", "in-progress-personal", "this-week", "needs-attention", "active-tokens"],
     ]);
   });
+  test("moves across columns onto a card and saves exactly once", async () => {
+    render(<DashboardOverview data={dashboardSnapshot()} />);
+    const spy = vi.spyOn(Storage.prototype, "setItem");
+    await moveSection("Focus", 320, 130);
+    const { readDashboardSectionColumns } = await import("@/lib/board-preferences");
+    const layout = readDashboardSectionColumns();
+    expect(layout.left).not.toContain("focus");
+    expect(layout.right.slice(0, 3)).toEqual(["snapshot", "focus", "in-progress-personal"]);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[data-dashboard-column="right"] [data-dashboard-section="focus"]')).not.toBeNull();
+    spy.mockRestore();
+  });
+  test("drops below the last card, while an outside drop and an end-position drop write nothing", async () => {
+    render(<DashboardOverview data={dashboardSnapshot()} />);
+    await moveSection("Focus", 320, 620);
+    const { readDashboardSectionColumns } = await import("@/lib/board-preferences");
+    expect(readDashboardSectionColumns().right.at(-1)).toBe("focus");
+    const saved = localStorage.getItem("wb.dashboard.section-columns");
+    const spy = vi.spyOn(Storage.prototype, "setItem");
+    await moveSection("Focus", 320, 620);
+    await moveSection("Snapshot", 900, 900);
+    expect(spy).not.toHaveBeenCalled();
+    expect(localStorage.getItem("wb.dashboard.section-columns")).toBe(saved);
+    spy.mockRestore();
+  });
+  test("drops into an empty column, showing a six-rem dashed target during dragging and hiding it on cancel", async () => {
+    const { DASHBOARD_SECTION_ORDER_DEFAULT, writeDashboardSectionColumns, readDashboardSectionColumns } = await import("@/lib/board-preferences");
+    writeDashboardSectionColumns({ left: [...DASHBOARD_SECTION_ORDER_DEFAULT], right: [] });
+    render(<DashboardOverview data={dashboardSnapshot()} />);
+    await waitFor(() => expect(document.querySelector('[data-dashboard-column="right"]')?.querySelectorAll("[data-dashboard-section]").length).toBe(0));
+    measureColumns();
+    const handle = sortableSection("Focus").handle;
+    fireEvent.mouseDown(handle, { button: 0, clientX: 20, clientY: 20 });
+    fireEvent.mouseMove(document, { clientX: 28, clientY: 20 });
+    const target = document.querySelector('[data-dashboard-column="right"]')!;
+    expect(target.className).toContain("min-h-24");
+    expect(target.className).toContain("border-dashed");
+    fireEvent.keyDown(document, { code: "Escape" });
+    expect(target.className).not.toContain("min-h-24");
+    await moveSection("Focus", 320, 20);
+    expect(readDashboardSectionColumns().right).toEqual(["focus"]);
+  });
+  test("non-admins retain active-tokens in storage through moves while never rendering it", async () => {
+    render(<DashboardOverview data={dashboardSnapshot()} />);
+    expect(screen.queryByRole("button", { name: "Reorder Active Tokens section" })).toBeNull();
+    await moveSection("Focus", 320, 130);
+    const { readDashboardSectionColumns } = await import("@/lib/board-preferences");
+    expect([...readDashboardSectionColumns().left, ...readDashboardSectionColumns().right].filter((id) => id === "active-tokens")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Reorder Active Tokens section" })).toBeNull();
+  });
+  test("keyboard arrows move within and across columns, including an empty column", async () => {
+    render(<DashboardOverview data={dashboardSnapshot()} />);
+    measureColumns();
+    const handle = sortableSection("Focus").handle;
+    handle.focus();
+    fireEvent.keyDown(handle, { code: "Space" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    fireEvent.keyDown(document, { code: "ArrowDown" });
+    fireEvent.keyDown(document, { code: "Space" });
+    const { readDashboardSectionColumns, writeDashboardSectionColumns, DASHBOARD_SECTION_ORDER_DEFAULT } = await import("@/lib/board-preferences");
+    await waitFor(() => expect(readDashboardSectionColumns().left.slice(0, 2)).toEqual(["overdue-due-soon", "focus"]));
+    measureColumns();
+    const nextHandle = sortableSection("Focus").handle;
+    nextHandle.focus();
+    fireEvent.keyDown(nextHandle, { code: "Space" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    fireEvent.keyDown(document, { code: "ArrowRight" });
+    fireEvent.keyDown(document, { code: "Space" });
+    await waitFor(() => expect(readDashboardSectionColumns().right).toContain("focus"));
+    cleanup();
+    writeDashboardSectionColumns({ left: [], right: [...DASHBOARD_SECTION_ORDER_DEFAULT] });
+    render(<DashboardOverview data={dashboardSnapshot()} />);
+    await waitFor(() => expect(document.querySelector('[data-dashboard-column="left"] [data-dashboard-section]')).toBeNull());
+    measureColumns();
+    const emptyHandle = sortableSection("Focus").handle;
+    emptyHandle.focus();
+    fireEvent.keyDown(emptyHandle, { code: "Space" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    fireEvent.keyDown(document, { code: "ArrowLeft" });
+    fireEvent.keyDown(document, { code: "Space" });
+    await waitFor(() => expect(readDashboardSectionColumns().left).toEqual(["focus"]));
+  });
+
 
 
 });
@@ -1631,7 +1729,7 @@ describe("Personal and Work in-progress cards", () => {
     expect(fetchMock.mock.calls[0][0]).toBe(`/api/tasks/${group.toLowerCase()}-first/done`);
     expect(fetchMock.mock.calls[1][0]).toBe(`/api/tasks/${group.toLowerCase()}-first`);
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ status: "IN_PROGRESS" });
-    expect(inProgressTaskOrder()).toEqual(["Personal first", "Personal second", "Work first", "Work second"]);
+    expect(inProgressTaskOrder()).toEqual(["Work first", "Work second", "Personal first", "Personal second"]);
   });
 
   test.each(["Personal", "Work"])("reorder errors remain in the %s card", async (group) => {
@@ -1644,7 +1742,7 @@ describe("Personal and Work in-progress cards", () => {
     expect(await own.findByText("Unable to save the new order.")).toBeDefined();
     const other = group === "Personal" ? "Work" : "Personal";
     expect(within(sortableSection(`${other} Tasks - In Progress`).row).queryByText("Unable to save the new order.")).toBeNull();
-    expect(inProgressTaskOrder()).toEqual(["Personal first", "Personal second", "Work first", "Work second"]);
+    expect(inProgressTaskOrder()).toEqual(["Work first", "Work second", "Personal first", "Personal second"]);
   });
 });
 
