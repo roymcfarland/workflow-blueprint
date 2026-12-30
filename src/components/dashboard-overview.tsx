@@ -455,32 +455,27 @@ function FocusPanel({ tasks, doneTasks, dragHandle }: {
               </div>
             </div>
             <div className="space-y-2">
-              {[...items, ...completed].map((task, index) => {
-                const done = index >= items.length;
-                return (
-                  <div key={task.id} className={cn("flex items-center justify-between gap-3 rounded-lg border border-line-soft bg-surface-control px-3 py-2.5", done && "text-text-muted")}>
-                    <div className="flex min-w-0 items-center gap-2">
-                      <BoardIcon className="h-4 w-4 shrink-0" iconKey={task.boardIconKey}
-                        style={{ color: done ? "var(--text-muted)" : task.boardAccentColor ?? getBoardAccentColor(task.boardSlug) }} />
-                      <div className="min-w-0">
-                        <Link href={`/boards/${task.boardSlug}?task=${task.id}`}
-                          className={cn("block truncate text-sm font-semibold transition hover:text-brand focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2", done ? "text-text-muted line-through" : "text-text-primary")}>{task.title}</Link>
-                        <p className="truncate text-xs text-text-muted">{task.boardName}</p>
-                      </div>
+              {items.map((task) => (
+                <div key={task.id} className="flex items-center justify-between gap-3 rounded-lg border border-line-soft bg-surface-control px-3 py-2.5">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <BoardIcon className="h-4 w-4 shrink-0" iconKey={task.boardIconKey}
+                      style={{ color: task.boardAccentColor ?? getBoardAccentColor(task.boardSlug) }} />
+                    <div className="min-w-0">
+                      <Link href={`/boards/${task.boardSlug}?task=${task.id}`}
+                        className="block truncate text-sm font-semibold text-text-primary transition hover:text-brand focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2">{task.title}</Link>
+                      <p className="truncate text-xs text-text-muted">{task.boardName}</p>
                     </div>
-                    {!done ? (
-                      <div className="flex shrink-0 items-center gap-2">
-                        <button aria-label={`Remove ${task.title} from Focus`} aria-pressed={true} disabled={pending}
-                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand/15 text-brand transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2 disabled:opacity-30"
-                          onClick={() => void remove(task)} type="button"><Target className="h-4 w-4" /></button>
-                        <button aria-label={`Mark ${task.title} done`} disabled={pending}
-                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line-strong transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2 disabled:opacity-30"
-                          onClick={() => void markDone(task)} style={{ color: "var(--status-done)" }} type="button"><Check className="h-4 w-4" /></button>
-                      </div>
-                    ) : null}
                   </div>
-                );
-              })}
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button aria-label={`Remove ${task.title} from Focus`} aria-pressed={true} disabled={pending}
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand/15 text-brand transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2 disabled:opacity-30"
+                      onClick={() => void remove(task)} type="button"><Target className="h-4 w-4" /></button>
+                    <button aria-label={`Mark ${task.title} done`} disabled={pending}
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line-strong transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2 disabled:opacity-30"
+                      onClick={() => void markDone(task)} style={{ color: "var(--status-done)" }} type="button"><Check className="h-4 w-4" /></button>
+                  </div>
+                </div>
+              ))}
             </div>
           </>
         )}

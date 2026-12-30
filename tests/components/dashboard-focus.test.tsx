@@ -129,7 +129,7 @@ const second = taskSummary({ id: "second", title: "Second focus", focused: true,
 const done = taskSummary({ id: "done", title: "Finished today", status: "DONE", focused: true, completedAt: "2026-07-14T12:00:00Z" });
 function view(data: DashboardSnapshot) { return <ToastProvider><DashboardOverview data={data} /></ToastProvider>; }
 
-test.each(["light", "dark"])("Focus rows, progress, targets and completed styling in %s theme", theme => {
+test.each(["light", "dark"])("Focus rows, progress and targets in %s theme, with finished tasks counted but not listed", theme => {
   document.documentElement.classList.toggle("dark", theme === "dark");
   render(view(dashboardSnapshot({ focusTasks: [focused, second], focusDoneTodayTasks: [done] })));
   const card = within(focusCard());
@@ -140,13 +140,11 @@ test.each(["light", "dark"])("Focus rows, progress, targets and completed stylin
   expect(bar.getAttribute("aria-valuemax")).toBe("3");
   expect(bar.getAttribute("aria-valuetext")).toBe("1 of 3 done today");
   expect(parseFloat((bar.firstElementChild as HTMLElement).style.width)).toBeCloseTo(100 / 3, 3);
-  expect(card.getAllByRole("link").map(link => link.textContent)).toEqual([focused.title, second.title, done.title]);
+  expect(card.getAllByRole("link").map(link => link.textContent)).toEqual([focused.title, second.title]);
   expect(card.getByRole("link", { name: focused.title }).getAttribute("href")).toBe("/boards/launch-plan?task=task-launch");
-  expect(card.getAllByText("Launch Plan")).toHaveLength(3);
-  const finished = card.getByRole("link", { name: done.title });
-  expect(finished.className).toContain("line-through");
-  expect(finished.className).toContain("text-text-muted");
-  expect(within(finished.closest(".rounded-lg") as HTMLElement).queryAllByRole("button")).toHaveLength(0);
+  expect(card.getAllByText("Launch Plan")).toHaveLength(2);
+  expect(card.queryByRole("link", { name: done.title })).toBeNull();
+  expect(card.queryByText(done.title)).toBeNull();
   expect(card.queryByRole("button", { name: /subtask/i })).toBeNull();
   for (const button of card.getAllByRole("button").filter(button => !button.getAttribute("aria-label")?.startsWith("Reorder"))) {
     expect(button.className).toContain("h-7 w-7");
@@ -164,6 +162,7 @@ test("Focus with only finished tasks has a full progress bar", () => {
   render(view(dashboardSnapshot({ focusDoneTodayTasks: [done] })));
   expect(within(focusCard()).getByText("1 of 1 done today")).toBeDefined();
   expect((within(focusCard()).getByRole("progressbar").firstElementChild as HTMLElement).style.width).toBe("100%");
+  expect(within(focusCard()).queryByRole("link", { name: done.title })).toBeNull();
 });
 test("In Progress toggle turns on and off optimistically with aria-pressed and refresh", async () => {
   render(view(dashboardSnapshot()));
@@ -229,6 +228,7 @@ test("done from Focus offers Undo and restores progress and the focused row", as
   await screen.findByRole("button", { name: "Undo" });
   expect(within(focusCard()).getByText("2 of 3 done today")).toBeDefined();
   expect(within(focusCard()).queryByRole("button", { name: `Mark ${focused.title} done` })).toBeNull();
+  expect(within(focusCard()).queryByRole("link", { name: focused.title })).toBeNull();
   expect(fetchMock).toHaveBeenLastCalledWith("/api/tasks/task-launch/done", expect.objectContaining({ method: "POST" }));
   fetchMock.mockResolvedValueOnce(apiResponse({ ok: true }));
   fireEvent.click(screen.getByRole("button", { name: "Undo" }));
@@ -257,7 +257,7 @@ test.each(["Focus", "In Progress"])("refresh after done in %s leaves no stale op
   await waitFor(() => expect(within(progressCard()).queryByRole("link", { name: focused.title })).toBeNull());
   const card = within(focusCard());
   expect(card.getByText("1 of 1 done today")).toBeDefined();
-  expect(card.getByRole("link", { name: focused.title }).className).toContain("line-through");
+  expect(card.queryByRole("link", { name: focused.title })).toBeNull();
   expect(card.queryByRole("button", { name: `Mark ${focused.title} done` })).toBeNull();
 });
 test("refresh after adding and removing in In Progress updates Focus", async () => {
