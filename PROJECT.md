@@ -367,6 +367,7 @@ Builder agents must respect the sequencing of any PRs listed under "Active phase
 | **#343** | Align dashboard task rows | `#343` | The placeholder shown on In Progress rows without subtasks now reserves the same 24px as the subtask caret, so the drag handle, board icon, title and board name line up on every row. Adds a component test guarding the shared width. No behavior change. |
 | **#344** | Dashboard Focus card | `#344` | Adds a persistent hand-picked Focus list from In Progress rows, ordered by selection time, with a profile-time-zone done-today progress bar and Undo. Focus toggles preserve activity timestamps; status transitions and recurring rollover clear selection where appropriate. MCP dashboard reads include focus lists and flags; external writes and board views stay unchanged. |
 | **#345** | Fix flaky Focus snapshot test | `#345` | The Focus snapshot test created tasks that could share a `createdAt` millisecond, so the In Progress order it compared before and after an unfocus was not stable and failed once on `main`. The fixture now sets distinct `createdAt` values. Test-only; no behavior change. |
+| **#TBD** | Hide finished tasks on the Focus card | `#TBD` | A task marked done from Focus now leaves the card at once instead of staying struck through; it is in Done on its board as before. The "N of M done today" line and bar still count it until the day ends. Snapshot fields and focus rules are unchanged. |
 
 ### Active phase
 
