@@ -8,6 +8,10 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type D
 import {
   closestCenter,
   DndContext,
+  pointerWithin,
+  rectIntersection,
+  useDroppable,
+  type CollisionDetection,
   KeyboardSensor,
   MouseSensor,
   TouchSensor,
@@ -18,7 +22,6 @@ import {
 import {
   SortableContext,
   arrayMove,
-  rectSortingStrategy,
   sortableKeyboardCoordinates,
   useSortable,
   verticalListSortingStrategy,
@@ -48,9 +51,11 @@ import { BlueprintButton } from "@/components/blueprint/button";
 import { BlueprintCard } from "@/components/blueprint/card";
 import { PageTitle } from "@/components/blueprint/page-title";
 import {
-  DASHBOARD_SECTION_ORDER_DEFAULT,
-  readDashboardSectionOrder,
-  writeDashboardSectionOrder,
+  DASHBOARD_SECTION_COLUMNS_DEFAULT,
+  readDashboardSectionColumns,
+  writeDashboardSectionColumns,
+  moveDashboardSection,
+  type DashboardSectionColumn,
   type DashboardSectionId,
 } from "@/lib/board-preferences";
 import type { DashboardSnapshot, DashboardTaskSummary } from "@/lib/data";
@@ -1728,6 +1733,7 @@ function SortableSection({
   return (
     <div
       className={cn(isDragging && "opacity-60")}
+      data-dashboard-section={id}
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
     >
@@ -1736,8 +1742,36 @@ function SortableSection({
   );
 }
 
+const dashboardColumnIds = ["left", "right"] as const;
+
+// Pointer collisions must stay inside a target; closestCenter alone accepts outside drops.
+const dashboardSectionCollision: CollisionDetection = (args) => {
+  const hits = args.pointerCoordinates ? pointerWithin(args) : rectIntersection(args);
+  const cards = hits.filter(({ id }) => id !== "left" && id !== "right");
+  return cards.length ? cards : hits;
+};
+
+function DashboardColumn({ column, items, dragging, children }: {
+  column: DashboardSectionColumn;
+  items: DashboardSectionId[];
+  dragging: boolean;
+  children: ReactNode;
+}) {
+  const { setNodeRef } = useDroppable({ id: column });
+  return (
+    <div ref={setNodeRef} data-dashboard-column={column}
+      className={cn("flex min-w-0 flex-col gap-6", dragging && "pb-6",
+        dragging && items.length === 0 && "min-h-24 rounded-xl border border-dashed border-line-strong")}>
+      <SortableContext id={column} items={items} strategy={verticalListSortingStrategy}>
+        {children}
+      </SortableContext>
+    </div>
+  );
+}
+
 function DashboardSections({ data, isAdmin }: { data: DashboardSnapshot; isAdmin: boolean }) {
-  const [order, setOrder] = useState<DashboardSectionId[]>(DASHBOARD_SECTION_ORDER_DEFAULT);
+  const [columns, setColumns] = useState(DASHBOARD_SECTION_COLUMNS_DEFAULT);
+  const [dragging, setDragging] = useState(false);
   const personalTasks = useMemo(
     () => data.inProgressTasks.filter((task) => task.boardGroup !== "WORK"),
     [data.inProgressTasks],
@@ -1763,42 +1797,37 @@ function DashboardSections({ data, isAdmin }: { data: DashboardSnapshot; isAdmin
   );
 
   useEffect(() => {
-    const stored = readDashboardSectionOrder();
-    if (!stored) {
-      return;
-    }
-
-    queueMicrotask(() => setOrder(stored));
+    const stored = readDashboardSectionColumns();
+    queueMicrotask(() => setColumns(stored));
   }, []);
 
-  function handleDragEnd(event: DragEndEvent) {
-    const { active, over } = event;
-    if (!over || active.id === over.id) {
-      return;
-    }
-
-    const oldIndex = order.indexOf(active.id as DashboardSectionId);
-    const newIndex = order.indexOf(over.id as DashboardSectionId);
-    /* v8 ignore if */
-    if (oldIndex < 0 || newIndex < 0) {
-      return;
-    }
-
-    const next = arrayMove(order, oldIndex, newIndex);
-    setOrder(next);
-    writeDashboardSectionOrder(next);
+  function handleDragEnd({ active, over }: DragEndEvent) {
+    setDragging(false);
+    if (!over || active.id === over.id) return;
+    const id = active.id as DashboardSectionId;
+    const column = dashboardColumnIds.find((key) => key === over.id || columns[key].includes(over.id as DashboardSectionId));
+    if (!column) return;
+    const index = over.id === column ? columns[column].length : columns[column].indexOf(over.id as DashboardSectionId);
+    const next = moveDashboardSection(columns, id, column, index);
+    if (next === columns) return;
+    setColumns(next);
+    writeDashboardSectionColumns(next);
   }
 
   const sections = (
     <DndContext
-      collisionDetection={closestCenter}
+      collisionDetection={dashboardSectionCollision}
       id="dashboard-sections"
+      onDragStart={() => setDragging(true)}
+      onDragCancel={() => setDragging(false)}
       onDragEnd={handleDragEnd}
       sensors={sensors}
     >
-      <SortableContext items={order} strategy={rectSortingStrategy}>
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
-          {order.map((id) => {
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
+        {dashboardColumnIds.map((column) => {
+          const visible = columns[column].filter((id) => isAdmin || id !== "active-tokens");
+          return <DashboardColumn key={column} column={column} items={visible} dragging={dragging}>
+          {visible.map((id) => {
             if (id === "focus") {
               return (
                 <SortableSection id="focus" key="focus" label="Focus">
@@ -1887,10 +1916,6 @@ function DashboardSections({ data, isAdmin }: { data: DashboardSnapshot; isAdmin
             }
 
             if (id === "active-tokens") {
-              if (!isAdmin) {
-                return null;
-              }
-
               return (
                 <SortableSection id="active-tokens" key="active-tokens" label="Active Tokens">
                   {(handle) => <ActiveTokensPanel dragHandle={handle} tokens={data.activeTokens} />}
@@ -1932,8 +1957,9 @@ function DashboardSections({ data, isAdmin }: { data: DashboardSnapshot; isAdmin
             /* v8 ignore next */
             return null;
           })}
-        </div>
-      </SortableContext>
+          </DashboardColumn>;
+        })}
+      </div>
     </DndContext>
   );
 

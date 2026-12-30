@@ -148,14 +148,80 @@ export function readDashboardSectionOrder(): DashboardSectionId[] | null {
   }
 }
 
-export function writeDashboardSectionOrder(order: DashboardSectionId[]): void {
-  if (typeof window === "undefined") {
-    return;
-  }
+export type DashboardSectionColumns = {
+  left: DashboardSectionId[];
+  right: DashboardSectionId[];
+};
+export type DashboardSectionColumn = keyof DashboardSectionColumns;
+const DASHBOARD_SECTION_COLUMNS_KEY = `${DASHBOARD_PREF_NAMESPACE}.section-columns`;
 
+function dealDashboardSections(order: DashboardSectionId[]): DashboardSectionColumns {
+  return {
+    left: order.filter((_, index) => index % 2 === 0),
+    right: order.filter((_, index) => index % 2 === 1),
+  };
+}
+
+export const DASHBOARD_SECTION_COLUMNS_DEFAULT = dealDashboardSections(DASHBOARD_SECTION_ORDER_DEFAULT);
+
+function normalizeDashboardColumns(value: unknown): DashboardSectionColumns | null {
+  if (typeof value !== "object" || value === null ||
+      !("left" in value) || !("right" in value) ||
+      !Array.isArray(value.left) || !Array.isArray(value.right)) return null;
+
+  const seen = new Set<DashboardSectionId>();
+  function unique(ids: unknown[]): DashboardSectionId[] {
+    return ids.filter((id): id is DashboardSectionId => {
+      if (!isDashboardSectionId(id) || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+  }
+  const columns = { left: unique(value.left), right: unique(value.right) };
+  for (const id of DASHBOARD_SECTION_ORDER_DEFAULT) {
+    if (!seen.has(id)) {
+      columns[columns.left.length <= columns.right.length ? "left" : "right"].push(id);
+    }
+  }
+  return columns;
+}
+
+export function readDashboardSectionColumns(): DashboardSectionColumns {
+  if (typeof window !== "undefined") {
+    try {
+      const raw = window.localStorage.getItem(DASHBOARD_SECTION_COLUMNS_KEY);
+      const columns = normalizeDashboardColumns(raw === null ? null : JSON.parse(raw));
+      if (columns) return columns;
+    } catch {
+      // Fall back to the legacy order when storage or JSON is unavailable.
+    }
+  }
+  return dealDashboardSections(readDashboardSectionOrder() ?? DASHBOARD_SECTION_ORDER_DEFAULT);
+}
+
+export function writeDashboardSectionColumns(columns: DashboardSectionColumns): void {
+  if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(DASHBOARD_SECTION_ORDER_KEY, JSON.stringify(order));
+    window.localStorage.setItem(DASHBOARD_SECTION_COLUMNS_KEY, JSON.stringify(columns));
   } catch {
     // Persistence is a progressive enhancement.
   }
+}
+
+/** Index is the final position in the destination, after removing the moving card. */
+export function moveDashboardSection(
+  columns: DashboardSectionColumns,
+  id: DashboardSectionId,
+  column: DashboardSectionColumn,
+  index: number,
+): DashboardSectionColumns {
+  const next = {
+    left: columns.left.filter((item) => item !== id),
+    right: columns.right.filter((item) => item !== id),
+  };
+  next[column].splice(Math.max(0, Math.min(index, next[column].length)), 0, id);
+  if (next.left.every((item, i) => item === columns.left[i]) &&
+      next.right.every((item, i) => item === columns.right[i]) &&
+      next.left.length === columns.left.length && next.right.length === columns.right.length) return columns;
+  return next;
 }

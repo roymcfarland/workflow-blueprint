@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import {
   ARCHIVE_MODE_DEFAULT,
+  DASHBOARD_SECTION_COLUMNS_DEFAULT,
+  readDashboardSectionColumns,
+  writeDashboardSectionColumns,
+  moveDashboardSection,
   DASHBOARD_SECTION_ORDER_DEFAULT,
   NOTES_OPEN_DEFAULT,
   VIEW_MODE_DEFAULT,
@@ -10,10 +14,13 @@ import {
   readNotesOpen,
   readViewMode,
   writeArchiveMode,
-  writeDashboardSectionOrder,
   writeNotesOpen,
   writeViewMode,
 } from "@/lib/board-preferences";
+
+function seedLegacyOrder(order: readonly string[]) {
+  localStorage.setItem("wb.dashboard.section-order", JSON.stringify(order));
+}
 
 function installWindowStorage() {
   vi.stubGlobal("window", {
@@ -141,7 +148,6 @@ describe("board preferences", () => {
       expect(() => writeArchiveMode("alpha", "on")).not.toThrow();
       expect(() => writeViewMode("alpha", "list")).not.toThrow();
       expect(() => writeNotesOpen("alpha", true)).not.toThrow();
-      expect(() => writeDashboardSectionOrder(DASHBOARD_SECTION_ORDER_DEFAULT)).not.toThrow();
     } finally {
       vi.unstubAllGlobals();
     }
@@ -172,8 +178,8 @@ describe("board preferences", () => {
     expect(readDashboardSectionOrder()).toBeNull();
   });
 
-  test("readDashboardSectionOrder returns a written dashboard section order", () => {
-    writeDashboardSectionOrder([
+  test("readDashboardSectionOrder reads a saved dashboard section order", () => {
+    seedLegacyOrder([
       "focus",
       "in-progress-personal",
       "in-progress-work",
@@ -336,6 +342,99 @@ test("upgrades a saved pre-Focus order by prepending Focus and preserving the sa
 
 test("an already-upgraded order keeps Focus in its saved position", () => {
   const saved = [...DASHBOARD_SECTION_ORDER_DEFAULT.slice(1), "focus" as const];
-  writeDashboardSectionOrder(saved);
+  seedLegacyOrder(saved);
   expect(readDashboardSectionOrder()).toEqual(saved);
+});
+
+
+describe("dashboard section columns", () => {
+  const key = "wb.dashboard.section-columns";
+  const legacy = "wb.dashboard.section-order";
+  const defaults = DASHBOARD_SECTION_COLUMNS_DEFAULT;
+  test("deals defaults alternately and returns fresh arrays", () => {
+    expect(readDashboardSectionColumns()).toEqual({
+      left: ["focus", "overdue-due-soon", "in-progress-work", "recently-completed", "board-health"],
+      right: ["snapshot", "in-progress-personal", "this-week", "needs-attention", "active-tokens"],
+    });
+    expect(readDashboardSectionColumns()).not.toBe(defaults);
+  });
+  test("upgrades legacy ids and deals the upgraded order without changing the legacy key", () => {
+    const old = ["board-health", "snapshot", "this-week", "in-progress", "overdue-due-soon", "recently-completed", "needs-attention", "active-tokens"];
+    localStorage.setItem(legacy, JSON.stringify(old));
+    const spy = vi.spyOn(window.localStorage, "setItem");
+    expect(readDashboardSectionColumns()).toEqual({
+      left: ["focus", "snapshot", "in-progress-personal", "overdue-due-soon", "needs-attention"],
+      right: ["board-health", "this-week", "in-progress-work", "recently-completed", "active-tokens"],
+    });
+    expect(spy).not.toHaveBeenCalled();
+    expect(localStorage.getItem(legacy)).toBe(JSON.stringify(old));
+  });
+  test.each([null, [], {}, { left: [] }, { left: [], right: null }, { left: "focus", right: [] }, 3, "bad"])("invalid shape %j falls back to legacy order", (value) => {
+    const order = [...DASHBOARD_SECTION_ORDER_DEFAULT].reverse();
+    localStorage.setItem(legacy, JSON.stringify(order));
+    localStorage.setItem(key, JSON.stringify(value));
+    expect(readDashboardSectionColumns()).toEqual({
+      left: order.filter((_, i) => i % 2 === 0), right: order.filter((_, i) => i % 2 === 1),
+    });
+  });
+  test("malformed JSON falls back to defaults", () => {
+    localStorage.setItem(key, "{");
+    expect(readDashboardSectionColumns()).toEqual(defaults);
+  });
+  test("normalises duplicates and unknowns, filling missing ids in default order into the shorter column", () => {
+    localStorage.setItem(key, JSON.stringify({ left: ["snapshot", "snapshot", null, "bogus"], right: ["snapshot", "focus", "focus"] }));
+    expect(readDashboardSectionColumns()).toEqual({
+      left: ["snapshot", "overdue-due-soon", "in-progress-work", "recently-completed", "board-health"],
+      right: ["focus", "in-progress-personal", "this-week", "needs-attention", "active-tokens"],
+    });
+  });
+  test("normalises empty arrays and fills a shorter right column", () => {
+    localStorage.setItem(key, JSON.stringify({ left: [], right: [] }));
+    expect(readDashboardSectionColumns()).toEqual(defaults);
+    localStorage.setItem(key, JSON.stringify({ left: ["focus", "snapshot", "overdue-due-soon"], right: [] }));
+    expect(readDashboardSectionColumns()).toEqual({
+      left: ["focus", "snapshot", "overdue-due-soon", "recently-completed", "board-health"],
+      right: ["in-progress-personal", "in-progress-work", "this-week", "needs-attention", "active-tokens"],
+    });
+  });
+  test("writes only the new key and round trips a valid empty column", () => {
+    const layout = { left: [], right: [...DASHBOARD_SECTION_ORDER_DEFAULT] };
+    const spy = vi.spyOn(window.localStorage, "setItem");
+    writeDashboardSectionColumns(layout);
+    expect(spy).toHaveBeenCalledExactlyOnceWith(key, JSON.stringify(layout));
+    expect(readDashboardSectionColumns()).toEqual(layout);
+  });
+  test("reads the new key before a different legacy order", () => {
+    seedLegacyOrder([...DASHBOARD_SECTION_ORDER_DEFAULT].reverse());
+    writeDashboardSectionColumns(defaults);
+    expect(readDashboardSectionColumns()).toEqual(defaults);
+  });
+  test("storage exceptions and SSR are safe", () => {
+    vi.spyOn(window.localStorage, "getItem").mockImplementation(() => { throw Error("denied"); });
+    vi.spyOn(window.localStorage, "setItem").mockImplementation(() => { throw Error("denied"); });
+    expect(readDashboardSectionColumns()).toEqual(defaults);
+    expect(() => writeDashboardSectionColumns(defaults)).not.toThrow();
+    vi.stubGlobal("window", undefined);
+    expect(readDashboardSectionColumns()).toEqual(defaults);
+    expect(() => writeDashboardSectionColumns(defaults)).not.toThrow();
+  });
+  test("moves within and across columns, clamps indexes, preserves all ids and never mutates input", () => {
+    const original = structuredClone(defaults);
+    const within = moveDashboardSection(defaults, "focus", "left", 2);
+    expect(within.left).toEqual(["overdue-due-soon", "in-progress-work", "focus", "recently-completed", "board-health"]);
+    const across = moveDashboardSection(within, "focus", "right", 1);
+    expect(across.right).toEqual(["snapshot", "focus", "in-progress-personal", "this-week", "needs-attention", "active-tokens"]);
+    expect(across.left).not.toContain("focus");
+    const clamped = moveDashboardSection(across, "snapshot", "left", 999);
+    expect(clamped.left.at(-1)).toBe("snapshot");
+    expect(moveDashboardSection(clamped, "snapshot", "right", -1).right[0]).toBe("snapshot");
+    const empty = moveDashboardSection({ left: [...DASHBOARD_SECTION_ORDER_DEFAULT], right: [] }, "focus", "right", 0);
+    expect(empty.right).toEqual(["focus"]);
+    for (const layout of [within, across, clamped, empty]) {
+      expect([...layout.left, ...layout.right].sort()).toEqual([...DASHBOARD_SECTION_ORDER_DEFAULT].sort());
+    }
+    expect(defaults).toEqual(original);
+    expect(moveDashboardSection(defaults, "focus", "left", 0)).toBe(defaults);
+    expect(moveDashboardSection(defaults, "active-tokens", "right", 999)).toBe(defaults);
+  });
 });
