@@ -37,6 +37,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 
 function taskSummary(overrides: Partial<DashboardTaskSummary>): DashboardTaskSummary {
   return {
+    focused: false,
     boardAccentColor: null,
     boardIconKey: "briefcase",
     boardName: "Launch Plan",
@@ -68,6 +69,7 @@ function dashboardSnapshot(overrides: Partial<DashboardSnapshot> = {}): Dashboar
     ];
 
   return {
+    focusTasks: [], focusDoneTodayTasks: [],
     today: "2026-07-14",
     activeTaskCount: 3,
     activeTokens: [],
@@ -1464,6 +1466,7 @@ describe("DashboardOverview section reordering", () => {
         "Personal Tasks - In Progress",
         "Overdue & Due Soon",
         "Snapshot",
+        "Focus",
       ]),
     );
   });
@@ -1476,7 +1479,7 @@ describe("DashboardOverview section reordering", () => {
 
     const { readDashboardSectionOrder } = await import("@/lib/board-preferences");
     expect(readDashboardSectionOrder()).toBeNull();
-    expect(sectionOrder().slice(0, 2)).toEqual(["Snapshot", "Overdue & Due Soon"]);
+    expect(sectionOrder().slice(0, 3)).toEqual(["Focus", "Snapshot", "Overdue & Due Soon"]);
   });
 
   test("reorders sections and persists the complete order", async () => {
@@ -1490,9 +1493,9 @@ describe("DashboardOverview section reordering", () => {
       expect(
         screen
           .getAllByRole("button", { name: /^Reorder .+ section$/ })
-          .slice(0, 3)
+          .slice(0, 4)
           .map((button) => button.getAttribute("aria-label")),
-      ).toEqual(["Reorder Overdue & Due Soon section", "Reorder Personal Tasks - In Progress section", "Reorder Snapshot section"]),
+      ).toEqual(["Reorder Focus section", "Reorder Overdue & Due Soon section", "Reorder Personal Tasks - In Progress section", "Reorder Snapshot section"]),
     );
 
     const { DASHBOARD_SECTION_ORDER_DEFAULT, readDashboardSectionOrder } = await import(
@@ -1500,13 +1503,14 @@ describe("DashboardOverview section reordering", () => {
     );
     const storedOrder = readDashboardSectionOrder();
 
-    expect(storedOrder).toHaveLength(9);
-    expect(new Set(storedOrder).size).toBe(9);
+    expect(storedOrder).toHaveLength(10);
+    expect(new Set(storedOrder).size).toBe(10);
     expect(storedOrder).toEqual([
-      DASHBOARD_SECTION_ORDER_DEFAULT[1],
-      DASHBOARD_SECTION_ORDER_DEFAULT[2],
       DASHBOARD_SECTION_ORDER_DEFAULT[0],
-      ...DASHBOARD_SECTION_ORDER_DEFAULT.slice(3),
+      DASHBOARD_SECTION_ORDER_DEFAULT[2],
+      DASHBOARD_SECTION_ORDER_DEFAULT[3],
+      DASHBOARD_SECTION_ORDER_DEFAULT[1],
+      ...DASHBOARD_SECTION_ORDER_DEFAULT.slice(4),
     ]);
   });
 

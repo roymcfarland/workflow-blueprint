@@ -206,6 +206,7 @@ export type DashboardSubtaskSummary = {
 };
 
 export type DashboardTaskSummary = {
+  focused: boolean;
   boardGroup?: BoardGroup;
   id: string;
   title: string;
@@ -255,6 +256,8 @@ export type DashboardSnapshot = {
   closedLastSevenDays: number;
   totalTaskCount: number;
   inProgressTasks: DashboardTaskSummary[];
+  focusTasks: DashboardTaskSummary[];
+  focusDoneTodayTasks: DashboardTaskSummary[];
   overdueCount: number;
   dueTodayCount: number;
   dueSoonCount: number;
@@ -573,6 +576,7 @@ export async function rolloverDueRecurringTasks(referenceDate: Date = new Date()
           archivedAt: null,
           completedAt: null,
           dueDate: today,
+          focusedAt: null,
           sortOrder,
           status: PrismaTaskStatus.IN_PROGRESS,
           visibleAt: null,
@@ -641,6 +645,19 @@ export async function startDueTasks(referenceDate: Date = new Date()) {
 
     return { startedTaskIds };
   });
+}
+
+// Omit focusedAt entirely when a write keeps the current focus selection.
+function focusForStatus(status: TaskStatus, existing?: { status: TaskStatus; completedAt: Date | null }) {
+  if (!existing || status === existing.status) return {};
+  if (
+    status === "ICE_BOX" || status === "ON_DECK" || status === "ARCHIVED" ||
+    (status === "IN_PROGRESS" && existing.status === "DONE" &&
+      (existing.completedAt === null || Date.now() - existing.completedAt.getTime() >= MILLISECONDS_PER_DAY))
+  ) {
+    return { focusedAt: null };
+  }
+  return {};
 }
 
 function statusDates(status: TaskStatus, existing?: { completedAt: Date | null; archivedAt: Date | null }) {
@@ -838,6 +855,7 @@ export async function getDashboardSnapshot(userId: string): Promise<DashboardSna
   function summarize(task: (typeof allTasks)[number]): DashboardTaskSummary {
     return {
       id: task.id,
+      focused: task.focusedAt !== null,
       title: task.title,
       status: task.status,
       priority: task.priority as ItemPriority,
@@ -963,6 +981,16 @@ export async function getDashboardSnapshot(userId: string): Promise<DashboardSna
     })
     .map(summarize);
 
+  const focusTasks = allTasks
+    .filter((task) => task.status === "IN_PROGRESS" && task.focusedAt !== null)
+    .sort((a, b) => a.focusedAt!.getTime() - b.focusedAt!.getTime())
+    .map(summarize);
+  const focusDoneTodayTasks = allTasks
+    .filter((task) => task.status === "DONE" && task.focusedAt !== null && task.completedAt !== null &&
+      startOfDayInTimeZone(task.completedAt, user.timeZone).getTime() === today.getTime())
+    .sort((a, b) => b.completedAt!.getTime() - a.completedAt!.getTime())
+    .map(summarize);
+
   const activeTokens = tokens
     .sort((a, b) => (b.lastUsedAt?.getTime() ?? 0) - (a.lastUsedAt?.getTime() ?? 0))
     .slice(0, 6)
@@ -1013,6 +1041,8 @@ export async function getDashboardSnapshot(userId: string): Promise<DashboardSna
     closedLastSevenDays,
     totalTaskCount,
     inProgressTasks,
+    focusTasks,
+    focusDoneTodayTasks,
     overdueCount: overdueTasks.length,
     dueTodayCount: dueTodayTasks.length,
     dueSoonCount: dueSoonTasks.length,
@@ -1069,6 +1099,21 @@ export async function reorderDashboardInProgressForUser(userId: string, taskIds:
   ));
 }
 
+export async function setTaskFocusForUser(userId: string, taskId: string, focused: boolean) {
+  return withSerializationRetry(() => prisma.$transaction(async (tx) => {
+    const now = new Date();
+    const task = await tx.task.findFirst({ where: { id: taskId, board: { userId } } });
+    if (!task) throw new Error("Task not found.");
+    if (focused && (task.status !== "IN_PROGRESS" || (task.visibleAt !== null && task.visibleAt > now))) {
+      throw new Error("Only visible In Progress tasks can be added to Focus.");
+    }
+    await tx.task.update({
+      where: { id: task.id },
+      data: { focusedAt: focused ? task.focusedAt ?? now : null, updatedAt: task.updatedAt },
+    });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
+}
+
 export async function markTaskDoneForUser(userId: string, taskId: string) {
   return withSerializationRetry(() => prisma.$transaction(
     async (tx) => {
@@ -1105,6 +1150,7 @@ export async function markTaskDoneForUser(userId: string, taskId: string) {
         },
         data: {
           status: PrismaTaskStatus.DONE,
+          ...focusForStatus("DONE", task),
           sortOrder,
           completedAt,
           archivedAt,
@@ -1198,6 +1244,7 @@ export async function createTaskForBoard(userId: string, boardSlug: string, inpu
           title: input.title,
           description: input.description,
           status: status as PrismaTaskStatus,
+          ...focusForStatus(status),
           priority: input.priority as PrismaItemPriority,
           recurrence: input.recurrence as PrismaRecurrencePattern,
           sortOrder,
@@ -1259,6 +1306,7 @@ export async function updateTaskFieldsForUser(
           ...fields,
           dueDate,
           status,
+          ...focusForStatus(status, task),
           ...(autoStart ? { autoStartedDueDate: dueDate } : {}),
           ...(statusChanged ? {
             sortOrder: await nextSortOrderForStatus(tx, task.boardId, status),
@@ -2067,6 +2115,7 @@ export async function reorderTasksForUser(userId: string, input: TaskReorderInpu
           },
           data: {
             status: item.status as PrismaTaskStatus,
+            ...focusForStatus(item.status, task),
             sortOrder: item.sortOrder,
             completedAt,
             archivedAt,

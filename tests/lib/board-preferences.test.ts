@@ -149,6 +149,7 @@ describe("board preferences", () => {
 
   test("DASHBOARD_SECTION_ORDER_DEFAULT contains the dashboard sections in default order", () => {
     expect(DASHBOARD_SECTION_ORDER_DEFAULT).toEqual([
+      "focus",
       "snapshot",
       "overdue-due-soon",
       "in-progress-personal",
@@ -173,6 +174,7 @@ describe("board preferences", () => {
 
   test("readDashboardSectionOrder returns a written dashboard section order", () => {
     writeDashboardSectionOrder([
+      "focus",
       "in-progress-personal",
       "in-progress-work",
       "snapshot",
@@ -185,6 +187,7 @@ describe("board preferences", () => {
     ]);
 
     expect(readDashboardSectionOrder()).toEqual([
+      "focus",
       "in-progress-personal",
       "in-progress-work",
       "snapshot",
@@ -273,6 +276,7 @@ describe("board preferences", () => {
     );
 
     expect(readDashboardSectionOrder()).toEqual([
+      "focus",
       "in-progress-personal",
       "in-progress-work",
       "snapshot",
@@ -317,8 +321,21 @@ test("upgrades a complete legacy section order in place away from the second slo
     "recently-completed", "needs-attention", "active-tokens",
   ]));
   expect(readDashboardSectionOrder()).toEqual([
-    "board-health", "snapshot", "this-week", "in-progress-personal", "in-progress-work",
+    "focus", "board-health", "snapshot", "this-week", "in-progress-personal", "in-progress-work",
     "overdue-due-soon", "recently-completed", "needs-attention", "active-tokens",
   ]);
   localStorage.clear();
+});
+
+
+test("upgrades a saved pre-Focus order by prepending Focus and preserving the saved order", () => {
+  const previous = ["active-tokens", "in-progress-work", "this-week", "snapshot", "board-health", "recently-completed", "needs-attention", "overdue-due-soon", "in-progress-personal"];
+  localStorage.setItem("wb.dashboard.section-order", JSON.stringify(previous));
+  expect(readDashboardSectionOrder()).toEqual(["focus", ...previous]);
+});
+
+test("an already-upgraded order keeps Focus in its saved position", () => {
+  const saved = [...DASHBOARD_SECTION_ORDER_DEFAULT.slice(1), "focus" as const];
+  writeDashboardSectionOrder(saved);
+  expect(readDashboardSectionOrder()).toEqual(saved);
 });
