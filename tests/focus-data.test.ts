@@ -143,8 +143,10 @@ test.each(["ICE_BOX", "ON_DECK", "IN_PROGRESS", "DONE", "ARCHIVED"] as const)("n
 test("focus snapshot orders open and completed tasks, respects visibility and the Denver calendar day", async () => {
   const { user, board, task } = await setup();
   await prisma.user.update({ where: { id: user.id }, data: { timeZone: "America/Denver" } });
+  // Distinct createdAt values: the In Progress order ties on createdAt, and rows created in the same millisecond have no stable order.
+  let created = 0;
   const create = async (id: string, status: TaskStatus, focus: Date | null, completedAt: Date | null = null, visibleAt: Date | null = null) =>
-    prisma.task.create({ data: { id, boardId: board.id, title: id, status, sortOrder: 0, focusedAt: focus, completedAt, visibleAt } });
+    prisma.task.create({ data: { id, boardId: board.id, title: id, status, sortOrder: 0, focusedAt: focus, completedAt, visibleAt, createdAt: new Date(Date.UTC(2030, 0, 1) + 1000 * created++) } });
   await create("focus-new", "IN_PROGRESS", now);
   await create("focus-old", "IN_PROGRESS", focusedAt);
   await create("hidden", "IN_PROGRESS", focusedAt, null, new Date(now.getTime() + 86_400_000));
