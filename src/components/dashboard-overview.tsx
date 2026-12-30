@@ -1746,9 +1746,20 @@ const dashboardColumnIds = ["left", "right"] as const;
 
 // Pointer collisions must stay inside a target; closestCenter alone accepts outside drops.
 const dashboardSectionCollision: CollisionDetection = (args) => {
-  const hits = args.pointerCoordinates ? pointerWithin(args) : rectIntersection(args);
+  const pointer = args.pointerCoordinates;
+  const hits = pointer ? pointerWithin(args) : rectIntersection(args);
   const cards = hits.filter(({ id }) => id !== "left" && id !== "right");
-  return cards.length ? cards : hits;
+  if (cards.length || !pointer || !hits.length) return cards.length ? cards : hits;
+  // The pointer is in a column but on no card: in the gap between two cards, or below the last one.
+  // A gap resolves to the nearest card of that column; below the last card stays a drop on the column (the end).
+  const inColumn = args.droppableContainers.flatMap(({ id }) => {
+    const box = args.droppableRects.get(id);
+    return box && id !== "left" && id !== "right" && box.left <= pointer.x && pointer.x <= box.right ? [{ id, box }] : [];
+  });
+  if (inColumn.every(({ box }) => box.bottom < pointer.y)) return hits;
+  const nearest = inColumn.reduce((best, card) =>
+    Math.abs(card.box.top + card.box.height / 2 - pointer.y) < Math.abs(best.box.top + best.box.height / 2 - pointer.y) ? card : best);
+  return [{ id: nearest.id }];
 };
 
 function DashboardColumn({ column, items, dragging, children }: {

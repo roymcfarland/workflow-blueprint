@@ -1553,6 +1553,17 @@ describe("DashboardOverview section reordering", () => {
     expect(localStorage.getItem("wb.dashboard.section-columns")).toBe(saved);
     spy.mockRestore();
   });
+  test("a drop in the gap between two cards goes to the nearest card, not the bottom of the column", async () => {
+    render(<DashboardOverview data={dashboardSnapshot()} />);
+    const { readDashboardSectionColumns } = await import("@/lib/board-preferences");
+    // Left cards sit at y 0-86, 110-196, 220-306...; y=212 is in the gap, nearer the third card.
+    await moveSection("Focus", 20, 212);
+    expect(readDashboardSectionColumns().left).toEqual(["overdue-due-soon", "in-progress-work", "focus", "recently-completed", "board-health"]);
+    // y=96 in the other column is in the gap between its first two cards, nearer the upper one.
+    await moveSection("Focus", 320, 96);
+    expect(readDashboardSectionColumns().right.slice(0, 2)).toEqual(["focus", "snapshot"]);
+    expect(readDashboardSectionColumns().left).not.toContain("focus");
+  });
   test("drops into an empty column, showing a six-rem dashed target during dragging and hiding it on cancel", async () => {
     const { DASHBOARD_SECTION_ORDER_DEFAULT, writeDashboardSectionColumns, readDashboardSectionColumns } = await import("@/lib/board-preferences");
     writeDashboardSectionColumns({ left: [...DASHBOARD_SECTION_ORDER_DEFAULT], right: [] });
