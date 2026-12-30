@@ -370,6 +370,7 @@ Builder agents must respect the sequencing of any PRs listed under "Active phase
 | **#346** | Hide finished tasks on the Focus card | `#346` | A task marked done from Focus now leaves the card at once instead of staying struck through; it is in Done on its board as before. The "N of M done today" line and bar still count it until the day ends. Snapshot fields and focus rules are unchanged. |
 | **#347** | Independent dashboard columns | `#347` | Two equal-width independent card stacks, with mouse, touch and keyboard moves within and across columns, browser-only persistence and an upgrade from saved section order. Card contents and APIs are unchanged. |
 | **#348** | Fix dashboard card drop in a gap | `#348` | Releasing a dashboard card with the pointer in the gap between two cards of a column sent it to the bottom of that column. A gap drop now resolves to the nearest card; a drop below the last card still goes to the end. |
+| **#349** | Drag to reorder Focus tasks | `#349` | Adds per-account Focus ordering with mouse, touch and keyboard grips, optimistic saves and rollback on failure. New selections go to the end; clearing focus clears its order, while Done and timely Undo retain it. In Progress and board ordering stay unchanged. |
 
 ### Active phase
 

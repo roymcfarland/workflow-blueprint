@@ -577,6 +577,7 @@ export async function rolloverDueRecurringTasks(referenceDate: Date = new Date()
           completedAt: null,
           dueDate: today,
           focusedAt: null,
+          focusSortOrder: null,
           sortOrder,
           status: PrismaTaskStatus.IN_PROGRESS,
           visibleAt: null,
@@ -655,7 +656,7 @@ function focusForStatus(status: TaskStatus, existing?: { status: TaskStatus; com
     (status === "IN_PROGRESS" && existing.status === "DONE" &&
       (existing.completedAt === null || Date.now() - existing.completedAt.getTime() >= MILLISECONDS_PER_DAY))
   ) {
-    return { focusedAt: null };
+    return { focusedAt: null, focusSortOrder: null };
   }
   return {};
 }
@@ -983,7 +984,8 @@ export async function getDashboardSnapshot(userId: string): Promise<DashboardSna
 
   const focusTasks = allTasks
     .filter((task) => task.status === "IN_PROGRESS" && task.focusedAt !== null)
-    .sort((a, b) => a.focusedAt!.getTime() - b.focusedAt!.getTime())
+    .sort((a, b) => (a.focusSortOrder ?? Infinity) - (b.focusSortOrder ?? Infinity) ||
+      a.focusedAt!.getTime() - b.focusedAt!.getTime())
     .map(summarize);
   const focusDoneTodayTasks = allTasks
     .filter((task) => task.status === "DONE" && task.focusedAt !== null && task.completedAt !== null &&
@@ -1099,6 +1101,30 @@ export async function reorderDashboardInProgressForUser(userId: string, taskIds:
   ));
 }
 
+export async function reorderFocusForUser(userId: string, taskIds: string[]) {
+  const uniqueIds = [...new Set(taskIds)];
+  return withSerializationRetry(() => prisma.$transaction(async (tx) => {
+    const tasks = await tx.task.findMany({
+      where: {
+        id: { in: uniqueIds },
+        board: { userId },
+        status: PrismaTaskStatus.IN_PROGRESS,
+        focusedAt: { not: null },
+      },
+      select: { id: true, updatedAt: true },
+    });
+    if (tasks.length !== uniqueIds.length) {
+      throw new Error("One or more focused tasks could not be found.");
+    }
+    for (const [index, id] of uniqueIds.entries()) {
+      await tx.task.update({
+        where: { id, board: { userId } },
+        data: { focusSortOrder: index, updatedAt: tasks.find((task) => task.id === id)!.updatedAt },
+      });
+    }
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
+}
+
 export async function setTaskFocusForUser(userId: string, taskId: string, focused: boolean) {
   return withSerializationRetry(() => prisma.$transaction(async (tx) => {
     const now = new Date();
@@ -1109,7 +1135,11 @@ export async function setTaskFocusForUser(userId: string, taskId: string, focuse
     }
     await tx.task.update({
       where: { id: task.id },
-      data: { focusedAt: focused ? task.focusedAt ?? now : null, updatedAt: task.updatedAt },
+      data: {
+        focusedAt: focused ? task.focusedAt ?? now : null,
+        ...(!focused ? { focusSortOrder: null } : {}),
+        updatedAt: task.updatedAt,
+      },
     });
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
 }

@@ -115,6 +115,7 @@ model Task {
   autoStartedDueDate DateTime?
   archivedAt  DateTime?
   completedAt DateTime?
+  focusSortOrder Int?
   focusedAt   DateTime?
   visibleAt   DateTime?
   createdAt   DateTime      @default(now())

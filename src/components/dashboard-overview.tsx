@@ -396,6 +396,39 @@ function FocusPanel({ tasks, doneTasks, dragHandle }: {
   const [error, setError] = useState<string | null>(null);
   const total = items.length + completed.length;
 
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
+  async function persistOrder(next: DashboardTaskSummary[]) {
+    const previous = items;
+    setItems(next);
+    setPending(true);
+    setError(null);
+    try {
+      const response = await appFetch("/api/dashboard/focus/reorder", {
+        body: JSON.stringify({ taskIds: next.map((task) => task.id) }),
+        headers: { "Content-Type": "application/json" },
+        method: "POST",
+      });
+      if (!response.ok) throw new Error("Unable to save the new order.");
+    } catch {
+      setItems(previous);
+      setError("Unable to save the new order.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function handleDragEnd({ active, over }: DragEndEvent) {
+    if (!over || active.id === over.id) return;
+    void persistOrder(arrayMove(items,
+      items.findIndex((task) => task.id === active.id),
+      items.findIndex((task) => task.id === over.id)));
+  }
+
   async function remove(task: DashboardTaskSummary) {
     const previous = items;
     setItems(items.filter((item) => item.id !== task.id));
@@ -459,33 +492,56 @@ function FocusPanel({ tasks, doneTasks, dragHandle }: {
                 <div className="blueprint-fill h-full" style={{ width: `${completed.length / total * 100}%` }} />
               </div>
             </div>
-            <div className="space-y-2">
-              {items.map((task) => (
-                <div key={task.id} className="flex items-center justify-between gap-3 rounded-lg border border-line-soft bg-surface-control px-3 py-2.5">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <BoardIcon className="h-4 w-4 shrink-0" iconKey={task.boardIconKey}
-                      style={{ color: task.boardAccentColor ?? getBoardAccentColor(task.boardSlug) }} />
-                    <div className="min-w-0">
-                      <Link href={`/boards/${task.boardSlug}?task=${task.id}`}
-                        className="block truncate text-sm font-semibold text-text-primary transition hover:text-brand focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2">{task.title}</Link>
-                      <p className="truncate text-xs text-text-muted">{task.boardName}</p>
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <button aria-label={`Remove ${task.title} from Focus`} aria-pressed={true} disabled={pending}
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand/15 text-brand transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2 disabled:opacity-30"
-                      onClick={() => void remove(task)} type="button"><Target className="h-4 w-4" /></button>
-                    <button aria-label={`Mark ${task.title} done`} disabled={pending}
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line-strong transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2 disabled:opacity-30"
-                      onClick={() => void markDone(task)} style={{ color: "var(--status-done)" }} type="button"><Check className="h-4 w-4" /></button>
-                  </div>
+            <DndContext id="dashboard-focus" sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+              <SortableContext items={items.map((task) => task.id)} strategy={verticalListSortingStrategy}>
+                <div className="space-y-2">
+                  {items.map((task) => (
+                    <SortableFocusRow key={task.id} task={task} pending={pending} onRemove={remove} onDone={markDone} />
+                  ))}
                 </div>
-              ))}
-            </div>
+              </SortableContext>
+            </DndContext>
           </>
         )}
       </div>
     </BlueprintCard>
+  );
+}
+
+function SortableFocusRow({ task, pending, onRemove, onDone }: {
+  task: DashboardTaskSummary;
+  pending: boolean;
+  onRemove: (task: DashboardTaskSummary) => Promise<void>;
+  onDone: (task: DashboardTaskSummary) => Promise<void>;
+}) {
+  const { attributes, listeners, setActivatorNodeRef, setNodeRef, transform, transition, isDragging } =
+    useSortable({ id: task.id, disabled: pending });
+  return (
+    <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={cn("flex items-center justify-between gap-3 rounded-lg border border-line-soft bg-surface-control px-3 py-2.5", isDragging && "opacity-60")}>
+      <div className="flex min-w-0 items-center gap-2">
+        <button aria-label={`Reorder ${task.title}`} disabled={pending}
+          className="flex h-6 w-6 shrink-0 cursor-grab items-center justify-center text-text-muted active:cursor-grabbing"
+          ref={setActivatorNodeRef} type="button" {...attributes} {...listeners}>
+          <GripVertical className="h-4 w-4" />
+        </button>
+        <BoardIcon className="h-4 w-4 shrink-0" iconKey={task.boardIconKey}
+          style={{ color: task.boardAccentColor ?? getBoardAccentColor(task.boardSlug) }} />
+        <div className="min-w-0">
+          <Link href={`/boards/${task.boardSlug}?task=${task.id}`}
+            className="block truncate text-sm font-semibold text-text-primary transition hover:text-brand focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2">{task.title}</Link>
+          <p className="truncate text-xs text-text-muted">{task.boardName}</p>
+        </div>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <button aria-label={`Remove ${task.title} from Focus`} aria-pressed={true} disabled={pending}
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand/15 text-brand transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2 disabled:opacity-30"
+          onClick={() => void onRemove(task)} type="button"><Target className="h-4 w-4" /></button>
+        <button aria-label={`Mark ${task.title} done`} disabled={pending}
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line-strong transition focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2 disabled:opacity-30"
+          onClick={() => void onDone(task)} style={{ color: "var(--status-done)" }} type="button"><Check className="h-4 w-4" /></button>
+      </div>
+    </div>
   );
 }
 
