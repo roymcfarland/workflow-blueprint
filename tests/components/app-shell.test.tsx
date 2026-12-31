@@ -25,11 +25,22 @@ vi.mock("next/link", () => ({
     children,
     href,
     ...props
-  }: { children: ReactNode; href: string } & AnchorHTMLAttributes<HTMLAnchorElement>) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
+  }: {
+    children: ReactNode;
+    href: string;
+    onNavigate?: unknown;
+  } & AnchorHTMLAttributes<HTMLAnchorElement>) => {
+    // The real Link consumes onNavigate. On a plain <a>, React logs an unknown-handler
+    // warning once per worker, which failed the console.error checks in some test orders.
+    const anchorProps = { ...props };
+    delete anchorProps.onNavigate;
+
+    return (
+      <a href={href} {...anchorProps}>
+        {children}
+      </a>
+    );
+  },
 }));
 
 vi.mock("next/navigation", () => ({
