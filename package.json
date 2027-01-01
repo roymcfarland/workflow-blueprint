@@ -83,7 +83,7 @@
     "eslint": "^10.16.0",
     "eslint-config-next": "^16.5.3",
     "jsdom": "^31.0.1",
-    "prisma": "^7.10.1",
+    "prisma": "^8.0.1",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
